@@ -1806,16 +1806,24 @@ function openAnimeInfo(animeId, resumeHistoryItem = null) {
 
   // 1. Setup Player Mode
   const hasFree = Boolean(anime.freeYouTube);
-  switchEpisodeBtn.style.display = hasFree ? "inline-flex" : "none";
+  const hasAddons = Boolean(window.VortexExtensions && window.VortexExtensions.hasStreamProviders());
+  switchEpisodeBtn.style.display = hasFree || hasAddons ? "inline-flex" : "none";
+  switchEpisodeBtn.innerHTML = hasFree
+    ? `<i class="fa-solid fa-circle-play"></i> Watch Free Episode`
+    : `<i class="fa-solid fa-circle-play"></i> Watch via Addons`;
   playerFreeBadge.style.display = hasFree ? "inline-flex" : "none";
 
   if (resumeHistoryItem && resumeHistoryItem.mode === "episode") {
-    resolveAndPlayEpisodeStreams(anime, activeSeasonNumber, activeEpisodeNumber || 1, resumeHistoryItem.currentTime);
+    resolveAndPlayEpisodeStreams(anime, activeSeasonNumber, activeEpisodeNumber || 1, resumeHistoryItem.currentTime, true);
   } else if (resumeHistoryItem && resumeHistoryItem.mode === "custom" && (saved?.subUrl || saved?.dubUrl)) {
     toggleCustomStreamDrawer(true);
     playStreamUrl(saved.subUrl || saved.dubUrl, "Saved Stream", resumeHistoryItem.currentTime);
   } else {
     switchPlayerMode("trailer");
+    if (hasAddons) {
+      // Pre-search Episode 1 streams from installed Stremio / CloudStream addons right on open
+      resolveAndPlayEpisodeStreams(anime, activeSeasonNumber, 1, 0, false);
+    }
   }
 
   // 2-4. Populate Info, Cast, Seasons & Serial Episodes
@@ -1923,8 +1931,12 @@ function switchPlayerMode(mode, resumeTime = 0) {
       toggleCustomStreamDrawer(true);
     }
   } else if (mode === "episode") {
-    playerModeLabel.textContent = `${activeAnime.title} — Free Official Stream`;
-    loadEpisodeStream(activeEpisodeNumber || 1, null, resumeTime);
+    if (activeAnime.freeYouTube) {
+      playerModeLabel.textContent = `${activeAnime.title} — Free Official Stream`;
+      loadEpisodeStream(activeEpisodeNumber || 1, null, resumeTime);
+    } else {
+      resolveAndPlayEpisodeStreams(activeAnime, activeSeasonNumber, activeEpisodeNumber || 1, resumeTime, true);
+    }
   }
   updateSubtitleOverlay();
 }
@@ -2442,10 +2454,10 @@ function selectEpisode(epNumber) {
   });
 
   if (!activeAnime) return;
-  resolveAndPlayEpisodeStreams(activeAnime, activeSeasonNumber, epNumber, 0);
+  resolveAndPlayEpisodeStreams(activeAnime, activeSeasonNumber, epNumber, 0, true);
 }
 
-async function resolveAndPlayEpisodeStreams(anime, seasonNumber, epNumber, resumeTime = 0) {
+async function resolveAndPlayEpisodeStreams(anime, seasonNumber, epNumber, resumeTime = 0, autoPlay = true) {
   // 1. Cancel any older in-flight stream request so rapid episode switches never collide
   if (activeStreamAbortController) {
     activeStreamAbortController.abort();
@@ -2463,15 +2475,15 @@ async function resolveAndPlayEpisodeStreams(anime, seasonNumber, epNumber, resum
   const epLabel = `S${seasonNumber} • EP ${String(epNumber).padStart(2, "0")}`;
   const epTitle = ep ? `: ${ep.title}` : "";
 
-  vpNowPlayingTag.textContent = epLabel;
+  if (autoPlay) vpNowPlayingTag.textContent = epLabel;
   if (addonStreamsBar) {
     addonStreamsBar.style.display = "flex";
-    addonStreamsLabel.textContent = `Resolving streams for ${epLabel}...`;
+    addonStreamsLabel.textContent = `Searching addons for ${epLabel}...`;
     addonStreamsList.innerHTML = `<span class="auto-desc"><i class="fa-solid fa-spinner fa-spin"></i> Checking installed Stremio / CloudStream addons...</span>`;
   }
 
   try {
-    const resolved = window.VortexExtensions
+    const result = window.VortexExtensions
       ? await window.VortexExtensions.resolveStreamsForEpisode(
           anime,
           seasonNumber,
@@ -2479,26 +2491,29 @@ async function resolveAndPlayEpisodeStreams(anime, seasonNumber, epNumber, resum
           savedLinksMap,
           activeStreamAbortController.signal
         )
-      : [];
+      : { streams: [], diagnostics: [] };
 
     // Ignore stale response if user already clicked another episode or closed modal
     if (requestId !== activeStreamRequestId || !activeAnime || activeAnime.id !== anime.id) return;
 
+    const resolved = result.streams || [];
+    const diagnostics = result.diagnostics || [];
     currentResolvedStreams = resolved;
-    renderResolvedStreamChips(epLabel);
+    renderResolvedStreamChips(epLabel, diagnostics);
 
     const firstPlayableIdx = resolved.findIndex((s) => s.playableInBrowser);
-    if (firstPlayableIdx >= 0) {
+    if (autoPlay && firstPlayableIdx >= 0) {
       playStreamCandidate(firstPlayableIdx, resumeTime);
       if (infoModalScroll) infoModalScroll.scrollTo({ top: 0, behavior: "smooth" });
       showToast(`Playing ${epLabel}${epTitle}`);
-    } else {
+    } else if (autoPlay) {
+      const diagSummary = diagnostics.length ? diagnostics.join(" • ") : "No stream addons installed";
       addonStreamsLabel.textContent = resolved.length
-        ? `${epLabel} — Found ${resolved.length} source(s) (not browser-playable)`
-        : `${epLabel} — No addon stream found yet`;
+        ? `${epLabel} — ${resolved.length} source(s) found (not browser-playable)`
+        : `${epLabel} — ${diagSummary}`;
       updateSubtitleOverlay();
       recordWatchProgress();
-      showToast(`${epLabel}${epTitle} — Install an addon or load a stream URL`);
+      showToast(`${epLabel}: ${diagSummary}`);
     }
   } catch (err) {
     if (err.name === "AbortError") return;
@@ -2508,12 +2523,17 @@ async function resolveAndPlayEpisodeStreams(anime, seasonNumber, epNumber, resum
   }
 }
 
-function renderResolvedStreamChips(epLabel) {
+function renderResolvedStreamChips(epLabel, diagnostics = []) {
   if (!addonStreamsBar || !addonStreamsList) return;
   addonStreamsBar.style.display = "flex";
   if (!currentResolvedStreams.length) {
-    addonStreamsLabel.textContent = `${epLabel} — No Addon / Extension Streams`;
-    addonStreamsList.innerHTML = `<span class="auto-desc">Install a Stremio / CloudStream extension in <strong>Manage Addons</strong> or use <strong>Stream / Local / .SRT</strong> above.</span>`;
+    const hasInstalled = window.VortexExtensions && window.VortexExtensions.getInstalled().length > 0;
+    addonStreamsLabel.textContent = hasInstalled
+      ? `${epLabel} — Addon Results (0 Streams)`
+      : `${epLabel} — No Addon / Extension Streams`;
+    addonStreamsList.innerHTML = diagnostics.length
+      ? `<span class="auto-desc">${escapeHtml(diagnostics.join(" • "))}</span>`
+      : `<span class="auto-desc">Install a Stremio stream addon or CloudStream-Web extension in <strong>Manage Addons</strong>, or use <strong>Stream / Local / .SRT</strong> above.</span>`;
     return;
   }
 
