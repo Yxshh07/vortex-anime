@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VortexAnime - Stream & Discover Fluid Anime</title>
+  <!-- Google Fonts & Font Awesome Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Ambient Fluid Background Glows -->
+  <div class="blob blob-1"></div>
+  <div class="blob blob-2"></div>
+  <div class="blob blob-3"></div>
+
+  <!-- Header / Navigation -->
+  <header class="glass-header">
+    <div class="header-container">
+      <div class="brand">
+        <div class="logo-vortex">
+          <i class="fa-solid fa-hurricane vortex-icon"></i>
+        </div>
+        <div class="brand-text">
+          <h1>Vortex<span class="highlight">Anime</span></h1>
+          <span class="tagline">Ultra Fluid Streaming</span>
+        </div>
+      </div>
+
+      <!-- Search & Quick Navigation -->
+      <div class="nav-center">
+        <div class="search-box glass-panel-subtle">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="text" id="searchInput" placeholder="Search anime by title, character, or genre..." />
+          <button id="clearSearchBtn" class="clear-btn" title="Clear search"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      </div>
+
+      <!-- Direct Contact & Social Links -->
+      <div class="social-connect">
+        <span class="connect-label">Connect with Us:</span>
+        <div class="social-pills">
+          <a href="https://api.whatsapp.com/send?text=Hello%20VortexAnime%20Team!" target="_blank" rel="noopener noreferrer" class="social-btn whatsapp" title="Chat on WhatsApp">
+            <i class="fa-brands fa-whatsapp"></i>
+            <span>WhatsApp</span>
+          </a>
+          <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" class="social-btn instagram" title="Follow on Instagram">
+            <i class="fa-brands fa-instagram"></i>
+            <span>Instagram</span>
+          </a>
+          <a href="https://youtube.com" target="_blank" rel="noopener noreferrer" class="social-btn youtube" title="Subscribe on YouTube">
+            <i class="fa-brands fa-youtube"></i>
+            <span>YouTube</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Hero Carousel / Banner -->
+  <main class="main-content">
+    <section class="hero-featured glass-card">
+      <div class="hero-backdrop" id="heroBackdrop"></div>
+      <div class="hero-gradient-overlay"></div>
+      <div class="hero-content">
+        <div class="badge-row">
+          <span class="badge trending"><i class="fa-solid fa-fire"></i> #1 Spotlight</span>
+          <span class="badge quality">Ultra HD 4K</span>
+          <span class="badge sub-dub"><i class="fa-solid fa-closed-captioning"></i> SUB / DUB</span>
+        </div>
+        <h2 id="heroTitle" class="hero-title">Solo Leveling: Arise</h2>
+        <p id="heroDescription" class="hero-desc">
+          In a world where hunters must battle deadly monsters to protect mankind, Sung Jinwoo, notoriously known as the weakest hunter of all mankind, finds himself in a continuous struggle for survival.
+        </p>
+        <div class="hero-meta">
+          <span><i class="fa-solid fa-star meta-star"></i> 9.8</span>
+          <span><i class="fa-regular fa-clock"></i> 24m / Ep</span>
+          <span><i class="fa-solid fa-calendar-days"></i> 2024</span>
+          <span><i class="fa-solid fa-layer-group"></i> Action, Fantasy</span>
+        </div>
+        <div class="hero-actions">
+          <button class="btn btn-primary" onclick="openPlayer(1)">
+            <i class="fa-solid fa-play"></i> Watch Episode 1
+          </button>
+          <button class="btn btn-glass" onclick="toggleDetails(1)">
+            <i class="fa-solid fa-circle-info"></i> Details
+          </button>
+          <button class="btn btn-icon" title="Add to Watchlist" onclick="showToast('Added to your watchlist!')">
+            <i class="fa-regular fa-bookmark"></i>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Filter & Dropdown Bar -->
+    <section class="filters-section glass-panel">
+      <div class="filters-header">
+        <div class="filters-title">
+          <i class="fa-solid fa-sliders"></i>
+          <span>Filter & Explore Catalog</span>
+        </div>
+        <div class="results-count" id="resultsCount">Showing 12 Anime</div>
+      </div>
+
+      <div class="filters-grid">
+        <!-- Categories Dropdown -->
+        <div class="filter-group">
+          <label for="categoryFilter"><i class="fa-solid fa-tags"></i> Category / Genre</label>
+          <div class="custom-select-wrapper">
+            <select id="categoryFilter" class="glass-select">
+              <option value="all">All Categories</option>
+              <option value="Action">Action</option>
+              <option value="Fantasy">Fantasy</option>
+              <option value="Supernatural">Supernatural</option>
+              <option value="Sci-Fi">Sci-Fi</option>
+              <option value="Romance">Romance</option>
+              <option value="Psychological">Psychological</option>
+              <option value="Shounen">Shounen</option>
+              <option value="Dark Fantasy">Dark Fantasy</option>
+              <option value="Slice of Life">Slice of Life</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Language Dropdown -->
+        <div class="filter-group">
+          <label for="languageFilter"><i class="fa-solid fa-language"></i> Audio / Language</label>
+          <div class="custom-select-wrapper">
+            <select id="languageFilter" class="glass-select">
+              <option value="all">All Languages</option>
+              <option value="Japanese (Sub)">Japanese (Subtitled)</option>
+              <option value="English (Dub)">English (Dual Audio/Dub)</option>
+              <option value="Hindi (Dub)">Hindi (Dubbed)</option>
+              <option value="Dual Audio">Dual Audio (Multi-track)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Release Year Dropdown -->
+        <div class="filter-group">
+          <label for="yearFilter"><i class="fa-solid fa-calendar"></i> Release Year</label>
+          <div class="custom-select-wrapper">
+            <select id="yearFilter" class="glass-select">
+              <option value="all">All Release Years</option>
+              <option value="2025">2025 (Upcoming & New)</option>
+              <option value="2024">2024</option>
+              <option value="2023">2023</option>
+              <option value="2022">2022</option>
+              <option value="2020-2021">2020 - 2021</option>
+              <option value="2010-2019">2010 - 2019</option>
+              <option value="Classic">Classics (Pre-2010)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Reset Button -->
+        <div class="filter-group reset-group">
+          <label>&nbsp;</label>
+          <button id="resetFiltersBtn" class="btn btn-reset" title="Reset all filters">
+            <i class="fa-solid fa-arrow-rotate-left"></i> Reset
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Anime Grid Listing -->
+    <section class="anime-showcase">
+      <div class="section-header">
+        <h3 class="section-title">
+          <span class="dot-indicator"></span> Browse Releases
+        </h3>
+        <div class="view-toggles">
+          <button class="chip active" data-sort="popular">Popular</button>
+          <button class="chip" data-sort="rating">Top Rated</button>
+          <button class="chip" data-sort="latest">Latest</button>
+        </div>
+      </div>
+
+      <div class="anime-grid" id="animeGrid">
+        <!-- Rendered dynamically by script.js -->
+      </div>
+
+      <div id="noResultsMessage" class="no-results glass-card" style="display: none;">
+        <i class="fa-solid fa-film-slash no-icon"></i>
+        <h3>No matching anime found</h3>
+        <p>Try adjusting your category, language, release year filters or search query.</p>
+        <button class="btn btn-primary" onclick="resetFilters()">Reset All Filters</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Fluid Glass Modal Player -->
+  <div id="videoModal" class="modal-backdrop" onclick="closePlayerOnBackdrop(event)">
+    <div class="modal-window glass-card">
+      <div class="modal-header">
+        <div class="player-anime-info">
+          <span class="badge" id="modalBadge">SUB / DUB</span>
+          <h3 id="modalTitle">Anime Stream</h3>
+        </div>
+        <button class="modal-close" onclick="closePlayer()"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="video-container">
+        <!-- Responsive embedded fluid video player mockup -->
+        <iframe id="videoPlayerFrame" src="" title="Anime Video Player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+      </div>
+      <div class="modal-footer">
+        <div class="episode-selection">
+          <span class="ep-label"><i class="fa-solid fa-list-ol"></i> Episodes:</span>
+          <div class="ep-chips">
+            <button class="ep-chip active">EP 01</button>
+            <button class="ep-chip">EP 02</button>
+            <button class="ep-chip">EP 03</button>
+            <button class="ep-chip">EP 04</button>
+            <button class="ep-chip">EP 05</button>
+            <button class="ep-chip">EP 06</button>
+          </div>
+        </div>
+        <div class="server-selection">
+          <span class="server-label"><i class="fa-solid fa-server"></i> Server:</span>
+          <button class="server-btn active">Vortex HD-1</button>
+          <button class="server-btn">Vortex Cloud-2</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast glass-card">
+    <i class="fa-solid fa-circle-check toast-icon"></i>
+    <span id="toastText">Action completed</span>
+  </div>
+
+  <!-- Footer -->
+  <footer class="glass-footer">
+    <div class="footer-inner">
+      <div class="footer-left">
+        <div class="brand-text">
+          <h2>Vortex<span class="highlight">Anime</span></h2>
+          <p>The premier transparent, comfortable, and fluid anime streaming destination.</p>
+        </div>
+      </div>
+      <div class="footer-center">
+        <h4>Direct Social Contact</h4>
+        <div class="footer-social-links">
+          <a href="https://api.whatsapp.com/send?text=Hi%20VortexAnime!" target="_blank" class="contact-pill whatsapp"><i class="fa-brands fa-whatsapp"></i> WhatsApp Direct</a>
+          <a href="https://instagram.com" target="_blank" class="contact-pill instagram"><i class="fa-brands fa-instagram"></i> Instagram Community</a>
+          <a href="https://youtube.com" target="_blank" class="contact-pill youtube"><i class="fa-brands fa-youtube"></i> YouTube Channel</a>
+        </div>
+      </div>
+      <div class="footer-right">
+        <p>&copy; 2026 VortexAnime. Designed with fluid transparent aesthetics.</p>
+        <span class="disclaimer">Demo showcase & streaming interface prototype.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
