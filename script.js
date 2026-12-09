@@ -1,8 +1,11 @@
-// VortexAnime Interactive Engine, Independent Player & Official Auto-Sync Workflow
+// VortexAnime: Discovery Catalog (Anime / Movies / Series), Multi-Format Player & Persistent Library
 
 const STORAGE_KEYS = {
   CUSTOM_ANIME: "vortex_custom_anime_v1",
-  PREFS: "vortex_site_prefs_v1"
+  PREFS: "vortex_site_prefs_v1",
+  WATCHLIST: "vortex_watchlist_v1",
+  HISTORY: "vortex_watch_history_v1",
+  SAVED_LINKS: "vortex_saved_links_v1"
 };
 
 const DEFAULT_PREFS = {
@@ -10,10 +13,10 @@ const DEFAULT_PREFS = {
   transparency: "comfy",
   defaultLanguage: "all",
   autoNext: true,
-  subtitlesDefault: false
+  subtitlesDefault: false,
+  tmdbKey: ""
 };
 
-// Curated official free-to-watch YouTube anime presets (verified Muse Asia official channels/playlists)
 const OFFICIAL_FREE_YOUTUBE_PRESETS = [
   {
     title: "Tokyo Revengers",
@@ -43,29 +46,38 @@ const OFFICIAL_FREE_YOUTUBE_PRESETS = [
   }
 ];
 
-// Runtime Catalog & Preferences
+// Runtime State
 let CATALOG = [];
 let sitePrefs = { ...DEFAULT_PREFS };
+let watchlistIds = [];
+let watchHistory = [];
+let savedLinksMap = {};
+let lastDiscoveryResults = [];
 
-// Filter State
 let currentFilter = {
   category: "all",
   language: "all",
   year: "all",
   search: "",
   sort: "popular",
-  freeOnly: false
+  freeOnly: false,
+  scope: "all" // all | anime | movie | series | watchlist | saved
 };
 
-// Active Modal & Player State
+// Active Modal & Multi-Format Player State
 let activeAnime = null;
 let activeSeasonNumber = 1;
 let activeEpisodeNumber = null;
-let playerMode = "trailer"; // "trailer" | "episode"
+let playerMode = "trailer"; // trailer | episode | custom
+let activeEngine = "youtube"; // youtube | native
 let ytPlayer = null;
 let ytApiReady = false;
 let ytPendingLoad = null;
+let hlsInstance = null;
+let currentLocalVideoBlobUrl = null;
+let currentSubtitleBlobUrl = null;
 let progressTimer = null;
+let historySaveCounter = 0;
 let isPlaying = false;
 let isMuted = false;
 let subtitlesOn = false;
@@ -82,11 +94,24 @@ const freeYouTubeFilterChip = document.getElementById("freeYouTubeFilterChip");
 const resultsCount = document.getElementById("resultsCount");
 const noResultsMessage = document.getElementById("noResultsMessage");
 
-// Hero Elements
+// Hero & Shelves
 const heroBackdrop = document.getElementById("heroBackdrop");
 const heroTitle = document.getElementById("heroTitle");
 const heroDescription = document.getElementById("heroDescription");
 const heroMeta = document.getElementById("heroMeta");
+const heroBookmarkBtn = document.getElementById("heroBookmarkBtn");
+const continueWatchingSection = document.getElementById("continueWatchingSection");
+const continueWatchingGrid = document.getElementById("continueWatchingGrid");
+const watchlistCountBadge = document.getElementById("watchlistCountBadge");
+const savedLinksCountBadge = document.getElementById("savedLinksCountBadge");
+
+// Live Discovery Elements
+const liveDiscoveryPanel = document.getElementById("liveDiscoveryPanel");
+const toggleDiscoverPanelBtn = document.getElementById("toggleDiscoverPanelBtn");
+const discoverProviderSelect = document.getElementById("discoverProviderSelect");
+const discoverQueryInput = document.getElementById("discoverQueryInput");
+const discoverStatusBar = document.getElementById("discoverStatusBar");
+const discoverResultsGrid = document.getElementById("discoverResultsGrid");
 
 // Info Panel Modal Elements
 const animeInfoModal = document.getElementById("animeInfoModal");
@@ -94,6 +119,7 @@ const infoModalScroll = document.getElementById("infoModalScroll");
 const modalTitle = document.getElementById("modalTitle");
 const modalSubtitle = document.getElementById("modalSubtitle");
 const modalBadge = document.getElementById("modalBadge");
+const modalBookmarkBtn = document.getElementById("modalBookmarkBtn");
 const infoPoster = document.getElementById("infoPoster");
 const infoStatsPills = document.getElementById("infoStatsPills");
 const infoGenresRow = document.getElementById("infoGenresRow");
@@ -108,10 +134,18 @@ const episodesSerialList = document.getElementById("episodesSerialList");
 
 // Independent Player Elements
 const vortexPlayerShell = document.getElementById("vortexPlayerShell");
+const ytPlayerMount = document.getElementById("ytPlayerMount");
+const nativeVideoPlayer = document.getElementById("nativeVideoPlayer");
 const playerModeLabel = document.getElementById("playerModeLabel");
 const playerFreeBadge = document.getElementById("playerFreeBadge");
 const switchTrailerBtn = document.getElementById("switchTrailerBtn");
 const switchEpisodeBtn = document.getElementById("switchEpisodeBtn");
+const switchCustomBtn = document.getElementById("switchCustomBtn");
+const playerMediaLoader = document.getElementById("playerMediaLoader");
+const customSubUrlInput = document.getElementById("customSubUrlInput");
+const customDubUrlInput = document.getElementById("customDubUrlInput");
+const localVideoFileInput = document.getElementById("localVideoFileInput");
+const localSubtitleFileInput = document.getElementById("localSubtitleFileInput");
 const playerCenterBtn = document.getElementById("playerCenterBtn");
 const vpPlayBtn = document.getElementById("vpPlayBtn");
 const vpMuteBtn = document.getElementById("vpMuteBtn");
@@ -131,12 +165,14 @@ const psAudioSelect = document.getElementById("psAudioSelect");
 const psAutoNextToggle = document.getElementById("psAutoNextToggle");
 const psGlowToggle = document.getElementById("psGlowToggle");
 
-// Website Settings & Automation Modal Elements
+// Settings Modal Elements
 const websiteSettingsBtn = document.getElementById("websiteSettingsBtn");
 const settingsModal = document.getElementById("settingsModal");
 const autoAnimeTitleInput = document.getElementById("autoAnimeTitleInput");
 const autoYoutubeUrlInput = document.getElementById("autoYoutubeUrlInput");
 const autoSyncStatus = document.getElementById("autoSyncStatus");
+const savedLinksManagerList = document.getElementById("savedLinksManagerList");
+const prefTmdbKey = document.getElementById("prefTmdbKey");
 const prefFluidGlow = document.getElementById("prefFluidGlow");
 const prefTransparency = document.getElementById("prefTransparency");
 const prefDefaultLanguage = document.getElementById("prefDefaultLanguage");
@@ -150,7 +186,7 @@ const toastText = document.getElementById("toastText");
 // YouTube IFrame API Global Callback
 window.onYouTubeIframeAPIReady = function () {
   ytApiReady = true;
-  if (ytPendingLoad) {
+  if (ytPendingLoad && activeEngine === "youtube") {
     const task = ytPendingLoad;
     ytPendingLoad = null;
     loadYouTubeIntoPlayer(task);
@@ -160,11 +196,15 @@ window.onYouTubeIframeAPIReady = function () {
 // Initialize Website
 document.addEventListener("DOMContentLoaded", () => {
   loadPreferences();
+  loadLibraryState();
   loadCatalog();
   applyPreferencesToUI();
   hydrateHero();
+  renderContinueWatching();
+  updateLibraryBadges();
   renderGrid();
   setupEventListeners();
+  setupNativeVideoListeners();
 });
 
 function escapeHtml(str) {
@@ -177,17 +217,27 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-function loadPreferences() {
+function readJsonStorage(key, fallback) {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.PREFS) || "{}");
-    sitePrefs = { ...DEFAULT_PREFS, ...saved };
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
   } catch {
-    sitePrefs = { ...DEFAULT_PREFS };
+    return fallback;
   }
+}
+
+function loadPreferences() {
+  sitePrefs = { ...DEFAULT_PREFS, ...readJsonStorage(STORAGE_KEYS.PREFS, {}) };
 }
 
 function savePreferences() {
   localStorage.setItem(STORAGE_KEYS.PREFS, JSON.stringify(sitePrefs));
+}
+
+function loadLibraryState() {
+  watchlistIds = readJsonStorage(STORAGE_KEYS.WATCHLIST, []);
+  watchHistory = readJsonStorage(STORAGE_KEYS.HISTORY, []);
+  savedLinksMap = readJsonStorage(STORAGE_KEYS.SAVED_LINKS, {});
 }
 
 function applyPreferencesToUI() {
@@ -206,18 +256,17 @@ function applyPreferencesToUI() {
   if (prefDefaultLanguage) prefDefaultLanguage.value = sitePrefs.defaultLanguage;
   if (prefAutoNext) prefAutoNext.checked = sitePrefs.autoNext;
   if (prefSubtitlesDefault) prefSubtitlesDefault.checked = sitePrefs.subtitlesDefault;
+  if (prefTmdbKey) prefTmdbKey.value = sitePrefs.tmdbKey || "";
   if (psAutoNextToggle) psAutoNextToggle.checked = sitePrefs.autoNext;
   subtitlesOn = Boolean(sitePrefs.subtitlesDefault);
 }
 
 function loadCatalog() {
-  const base = Array.isArray(ANIME_DATA) ? [...ANIME_DATA] : [];
-  let custom = [];
-  try {
-    custom = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOM_ANIME) || "[]");
-  } catch {
-    custom = [];
-  }
+  const base = (Array.isArray(ANIME_DATA) ? ANIME_DATA : []).map((item) => ({
+    mediaType: "anime",
+    ...item
+  }));
+  const custom = readJsonStorage(STORAGE_KEYS.CUSTOM_ANIME, []);
 
   const byTitle = new Map();
   base.forEach((item) => byTitle.set(item.title.toLowerCase(), { ...item }));
@@ -229,23 +278,19 @@ function loadCatalog() {
         existing.freeYouTube = item.freeYouTube;
       }
     } else {
-      byTitle.set(key, item);
+      byTitle.set(key, { mediaType: "anime", ...item });
     }
   });
 
   CATALOG = Array.from(byTitle.values());
 }
 
-function saveCustomAnimeList(newItems) {
-  localStorage.setItem(STORAGE_KEYS.CUSTOM_ANIME, JSON.stringify(newItems));
+function getCustomAnimeList() {
+  return readJsonStorage(STORAGE_KEYS.CUSTOM_ANIME, []);
 }
 
-function getCustomAnimeList() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOM_ANIME) || "[]");
-  } catch {
-    return [];
-  }
+function saveCustomAnimeList(newItems) {
+  localStorage.setItem(STORAGE_KEYS.CUSTOM_ANIME, JSON.stringify(newItems));
 }
 
 function hydrateHero() {
@@ -265,6 +310,7 @@ function hydrateHero() {
       <span><i class="fa-solid fa-layer-group"></i> ${seasonLabel}</span>
     `;
   }
+  updateHeroBookmarkIcon();
 }
 
 function setupEventListeners() {
@@ -298,7 +344,6 @@ function setupEventListeners() {
 
   resetFiltersBtn.addEventListener("click", resetFilters);
 
-  // Sorting Chips (excluding free-yt chip which toggles independently)
   document.querySelectorAll(".view-toggles .chip[data-sort]").forEach((chip) => {
     chip.addEventListener("click", (e) => {
       document.querySelectorAll(".view-toggles .chip[data-sort]").forEach((c) => c.classList.remove("active"));
@@ -316,19 +361,31 @@ function setupEventListeners() {
     });
   }
 
-  // Season Dropdown Change
+  discoverQueryInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runLiveDiscovery();
+    }
+  });
+
   seasonSelect.addEventListener("change", (e) => {
     if (!activeAnime) return;
     selectSeason(Number(e.target.value));
   });
 
-  // Independent Player Control Listeners
+  // Player Volume & Seek
   vpVolumeSlider.addEventListener("input", (e) => {
     const vol = Number(e.target.value);
-    if (ytPlayer && typeof ytPlayer.setVolume === "function") {
+    if (activeEngine === "youtube" && ytPlayer && typeof ytPlayer.setVolume === "function") {
       ytPlayer.setVolume(vol);
       if (vol > 0 && isMuted) {
         ytPlayer.unMute();
+        isMuted = false;
+      }
+    } else if (activeEngine === "native") {
+      nativeVideoPlayer.volume = vol / 100;
+      if (vol > 0 && isMuted) {
+        nativeVideoPlayer.muted = false;
         isMuted = false;
       }
     }
@@ -337,26 +394,34 @@ function setupEventListeners() {
 
   vpSeekSlider.addEventListener("input", (e) => {
     const pct = Number(e.target.value);
-    if (ytPlayer && typeof ytPlayer.getDuration === "function") {
+    if (activeEngine === "youtube" && ytPlayer && typeof ytPlayer.getDuration === "function") {
       const dur = ytPlayer.getDuration() || 0;
-      if (dur > 0) {
-        ytPlayer.seekTo((pct / 100) * dur, true);
-      }
+      if (dur > 0) ytPlayer.seekTo((pct / 100) * dur, true);
+    } else if (activeEngine === "native") {
+      const dur = nativeVideoPlayer.duration || 0;
+      if (dur > 0) nativeVideoPlayer.currentTime = (pct / 100) * dur;
     }
     vpProgressFill.style.width = `${pct}%`;
   });
 
   psSpeedSelect.addEventListener("change", (e) => {
     const rate = Number(e.target.value);
-    if (ytPlayer && typeof ytPlayer.setPlaybackRate === "function") {
+    if (activeEngine === "youtube" && ytPlayer && typeof ytPlayer.setPlaybackRate === "function") {
       ytPlayer.setPlaybackRate(rate);
     }
+    nativeVideoPlayer.playbackRate = rate;
     showToast(`Playback speed set to ${rate}x`);
   });
 
   psQualitySelect.addEventListener("change", (e) => {
     const q = e.target.value;
-    if (ytPlayer && typeof ytPlayer.setPlaybackQuality === "function") {
+    if (activeEngine === "native" && hlsInstance && q.startsWith("hls:")) {
+      const levelIdx = Number(q.split(":")[1]);
+      hlsInstance.currentLevel = levelIdx;
+      showToast(`HLS Quality: ${e.target.options[e.target.selectedIndex].text}`);
+      return;
+    }
+    if (activeEngine === "youtube" && ytPlayer && typeof ytPlayer.setPlaybackQuality === "function") {
       ytPlayer.setPlaybackQuality(q);
     }
     showToast(`Quality preference: ${e.target.options[e.target.selectedIndex].text}`);
@@ -366,19 +431,38 @@ function setupEventListeners() {
     const mode = e.target.value;
     if (mode === "off") {
       subtitlesOn = false;
+      toggleNativeSubtitleTracks(false);
       updateSubtitleOverlay();
-    } else {
-      subtitlesOn = true;
-      updateSubtitleOverlay();
-      if (activeAnime && activeAnime.freeYouTube && playerMode === "episode") {
-        const desiredList =
-          mode === "dub" && activeAnime.freeYouTube.playlistDub
-            ? activeAnime.freeYouTube.playlistDub
-            : activeAnime.freeYouTube.playlistSub;
-        if (desiredList) {
-          loadEpisodeStream(activeEpisodeNumber || 1, desiredList);
-        }
+      return;
+    }
+
+    subtitlesOn = true;
+    toggleNativeSubtitleTracks(true);
+    updateSubtitleOverlay();
+
+    // Switch Sub / Dub source dynamically
+    if (!activeAnime) return;
+    const saved = savedLinksMap[activeAnime.title.toLowerCase()];
+    if (playerMode === "custom" && saved) {
+      const url = mode === "dub" && saved.dubUrl ? saved.dubUrl : saved.subUrl;
+      if (url) playStreamUrl(url, mode.toUpperCase());
+      return;
+    }
+
+    if (activeEngine === "native" && nativeVideoPlayer.audioTracks && nativeVideoPlayer.audioTracks.length > 1) {
+      const tracks = nativeVideoPlayer.audioTracks;
+      for (let i = 0; i < tracks.length; i++) {
+        tracks[i].enabled = mode === "dub" ? i === 1 : i === 0;
       }
+      return;
+    }
+
+    if (activeAnime.freeYouTube && playerMode === "episode") {
+      const desiredList =
+        mode === "dub" && activeAnime.freeYouTube.playlistDub
+          ? activeAnime.freeYouTube.playlistDub
+          : activeAnime.freeYouTube.playlistSub;
+      if (desiredList) loadEpisodeStream(activeEpisodeNumber || 1, desiredList);
     }
   });
 
@@ -386,12 +470,34 @@ function setupEventListeners() {
     vortexPlayerShell.classList.toggle("no-glow", !e.target.checked);
   });
 
-  // Main Website Settings Button beside Search Bar
+  // Local Video & Subtitle Pickers
+  localVideoFileInput.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (currentLocalVideoBlobUrl) URL.revokeObjectURL(currentLocalVideoBlobUrl);
+    currentLocalVideoBlobUrl = URL.createObjectURL(file);
+    playerMode = "custom";
+    updateSourceSwitchButtons("custom");
+    playerModeLabel.textContent = `${activeAnime ? activeAnime.title + " — " : ""}${file.name}`;
+    vpNowPlayingTag.textContent = "Local File";
+    loadNativeVideoStream(currentLocalVideoBlobUrl, file.name.toLowerCase().endsWith(".m3u8"));
+    showToast(`Loaded local video: ${file.name}`);
+    e.target.value = "";
+  });
+
+  localSubtitleFileInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    attachSubtitleText(text, file.name);
+    e.target.value = "";
+  });
+
+  // Main Website Settings
   if (websiteSettingsBtn) {
     websiteSettingsBtn.addEventListener("click", openSettingsModal);
   }
 
-  // Site Preference Toggles
   prefFluidGlow.addEventListener("change", (e) => {
     sitePrefs.fluidGlow = e.target.checked;
     savePreferences();
@@ -425,6 +531,12 @@ function setupEventListeners() {
     updateSubtitleOverlay();
   });
 
+  prefTmdbKey.addEventListener("change", (e) => {
+    sitePrefs.tmdbKey = e.target.value.trim();
+    savePreferences();
+    showToast(sitePrefs.tmdbKey ? "TMDB API Key saved" : "TMDB API Key cleared");
+  });
+
   // Keyboard Shortcuts
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -451,6 +563,273 @@ function setupEventListeners() {
       togglePlayerFullscreen();
     }
   });
+}
+
+function setupNativeVideoListeners() {
+  nativeVideoPlayer.addEventListener("play", () => {
+    if (activeEngine !== "native") return;
+    isPlaying = true;
+    updatePlayIcons(true);
+  });
+
+  nativeVideoPlayer.addEventListener("pause", () => {
+    if (activeEngine !== "native") return;
+    isPlaying = false;
+    updatePlayIcons(false);
+    recordWatchProgress();
+  });
+
+  nativeVideoPlayer.addEventListener("ended", () => {
+    if (activeEngine !== "native") return;
+    isPlaying = false;
+    updatePlayIcons(false);
+    if (psAutoNextToggle.checked && playerMode === "episode") {
+      playAdjacentEpisode(1);
+    }
+  });
+
+  nativeVideoPlayer.addEventListener("timeupdate", () => {
+    if (activeEngine !== "native") return;
+    const cur = nativeVideoPlayer.currentTime || 0;
+    const dur = nativeVideoPlayer.duration || 0;
+    if (dur > 0) {
+      const pct = Math.min(100, (cur / dur) * 100);
+      vpProgressFill.style.width = `${pct}%`;
+      vpSeekSlider.value = String(pct);
+    }
+    vpTimeDisplay.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+    if (nativeVideoPlayer.buffered.length > 0 && dur > 0) {
+      const bEnd = nativeVideoPlayer.buffered.end(nativeVideoPlayer.buffered.length - 1);
+      vpBufferedBar.style.width = `${Math.min(100, (bEnd / dur) * 100)}%`;
+    }
+    historySaveCounter++;
+    if (historySaveCounter % 12 === 0) recordWatchProgress();
+  });
+}
+
+// ==========================================================================
+// Watchlist, Continue Watching & Saved Links
+// ==========================================================================
+function isWatchlisted(id) {
+  return watchlistIds.includes(id);
+}
+
+function toggleWatchlist(id, evt) {
+  if (evt) evt.stopPropagation();
+  const item = CATALOG.find((c) => c.id === id);
+  if (!item) return;
+
+  if (isWatchlisted(id)) {
+    watchlistIds = watchlistIds.filter((x) => x !== id);
+    showToast(`Removed ${item.title} from Watchlist`);
+  } else {
+    watchlistIds.unshift(id);
+    showToast(`Saved ${item.title} to Watchlist`);
+  }
+  localStorage.setItem(STORAGE_KEYS.WATCHLIST, JSON.stringify(watchlistIds));
+  updateLibraryBadges();
+  updateHeroBookmarkIcon();
+  updateModalBookmarkIcon();
+  renderGrid();
+}
+
+function toggleActiveWatchlist() {
+  if (!activeAnime) return;
+  toggleWatchlist(activeAnime.id);
+}
+
+function updateHeroBookmarkIcon() {
+  if (!heroBookmarkBtn || !CATALOG.length) return;
+  const saved = isWatchlisted(CATALOG[0].id);
+  heroBookmarkBtn.innerHTML = saved ? `<i class="fa-solid fa-bookmark"></i>` : `<i class="fa-regular fa-bookmark"></i>`;
+  heroBookmarkBtn.classList.toggle("saved", saved);
+}
+
+function updateModalBookmarkIcon() {
+  if (!modalBookmarkBtn || !activeAnime) return;
+  const saved = isWatchlisted(activeAnime.id);
+  modalBookmarkBtn.innerHTML = saved ? `<i class="fa-solid fa-bookmark"></i>` : `<i class="fa-regular fa-bookmark"></i>`;
+  modalBookmarkBtn.classList.toggle("saved", saved);
+}
+
+function updateLibraryBadges() {
+  if (watchlistCountBadge) watchlistCountBadge.textContent = String(watchlistIds.length);
+  if (savedLinksCountBadge) savedLinksCountBadge.textContent = String(Object.keys(savedLinksMap).length);
+}
+
+function clearWatchlist() {
+  watchlistIds = [];
+  localStorage.removeItem(STORAGE_KEYS.WATCHLIST);
+  updateLibraryBadges();
+  updateHeroBookmarkIcon();
+  updateModalBookmarkIcon();
+  renderGrid();
+  showToast("Watchlist cleared");
+}
+
+function recordWatchProgress() {
+  if (!activeAnime) return;
+  let cur = 0;
+  let dur = 0;
+  if (activeEngine === "youtube" && ytPlayer && typeof ytPlayer.getCurrentTime === "function") {
+    cur = ytPlayer.getCurrentTime() || 0;
+    dur = ytPlayer.getDuration() || 0;
+  } else if (activeEngine === "native") {
+    cur = nativeVideoPlayer.currentTime || 0;
+    dur = nativeVideoPlayer.duration || 0;
+  }
+
+  const entry = {
+    id: activeAnime.id,
+    title: activeAnime.title,
+    image: activeAnime.image,
+    seasonNumber: activeSeasonNumber || 1,
+    episodeNumber: activeEpisodeNumber || 1,
+    mode: playerMode,
+    currentTime: Math.floor(cur),
+    duration: Math.floor(dur),
+    updatedAt: Date.now()
+  };
+
+  watchHistory = [entry, ...watchHistory.filter((h) => h.id !== activeAnime.id)].slice(0, 12);
+  localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(watchHistory));
+  renderContinueWatching();
+}
+
+function renderContinueWatching() {
+  if (!continueWatchingSection || !continueWatchingGrid) return;
+  if (!watchHistory.length) {
+    continueWatchingSection.style.display = "none";
+    return;
+  }
+
+  continueWatchingSection.style.display = "block";
+  continueWatchingGrid.innerHTML = watchHistory
+    .map((h) => {
+      const pct = h.duration > 0 ? Math.min(100, Math.round((h.currentTime / h.duration) * 100)) : 12;
+      const epTag = h.mode === "trailer" ? "Trailer" : `S${h.seasonNumber} • EP ${String(h.episodeNumber).padStart(2, "0")}`;
+      const timeTag = h.currentTime > 0 ? ` • ${formatTime(h.currentTime)}` : "";
+      return `
+      <div class="continue-card" onclick="resumeFromHistory(${h.id})">
+        <img src="${escapeHtml(h.image)}" alt="${escapeHtml(h.title)}" class="continue-thumb" loading="lazy" />
+        <div class="continue-info">
+          <div class="continue-title">${escapeHtml(h.title)}</div>
+          <div class="continue-sub"><i class="fa-solid fa-play"></i> ${epTag}${timeTag}</div>
+          <div class="continue-bar">
+            <div class="continue-bar-fill" style="width: ${pct}%"></div>
+          </div>
+        </div>
+      </div>
+    `;
+    })
+    .join("");
+}
+
+function resumeFromHistory(id) {
+  const hist = watchHistory.find((h) => h.id === id);
+  openAnimeInfo(id, hist);
+}
+
+function clearWatchHistory() {
+  watchHistory = [];
+  localStorage.removeItem(STORAGE_KEYS.HISTORY);
+  renderContinueWatching();
+  showToast("Watch history cleared");
+}
+
+function saveCurrentLinksOffline() {
+  if (!activeAnime) return;
+  const subUrl = customSubUrlInput.value.trim();
+  const dubUrl = customDubUrlInput.value.trim();
+  if (!subUrl && !dubUrl) {
+    showToast("Enter a Sub or Dub stream URL first");
+    return;
+  }
+  const key = activeAnime.title.toLowerCase();
+  savedLinksMap[key] = {
+    id: activeAnime.id,
+    title: activeAnime.title,
+    subUrl,
+    dubUrl,
+    updatedAt: new Date().toISOString()
+  };
+  localStorage.setItem(STORAGE_KEYS.SAVED_LINKS, JSON.stringify(savedLinksMap));
+  updateLibraryBadges();
+  renderSavedLinksManager();
+  renderGrid();
+  showToast(`Saved offline stream link for ${activeAnime.title}`);
+}
+
+function renderSavedLinksManager() {
+  if (!savedLinksManagerList) return;
+  const items = Object.values(savedLinksMap);
+  if (!items.length) {
+    savedLinksManagerList.innerHTML = `<p class="auto-desc">No saved offline links yet. Open any title and click <strong>Stream / Local / .SRT → Save Link Offline</strong>.</p>`;
+    return;
+  }
+  savedLinksManagerList.innerHTML = items
+    .map(
+      (item) => `
+      <div class="saved-link-row">
+        <div class="saved-link-info">
+          <h5>${escapeHtml(item.title)}</h5>
+          <p>${escapeHtml(item.subUrl || item.dubUrl)}</p>
+        </div>
+        <div class="saved-link-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-key="${escapeHtml(item.title.toLowerCase())}" onclick="playSavedLinkItem(this.dataset.key)">
+            <i class="fa-solid fa-play"></i> Play
+          </button>
+          <button type="button" class="btn btn-reset-inline btn-sm" data-key="${escapeHtml(item.title.toLowerCase())}" onclick="removeSavedLink(this.dataset.key)">
+            <i class="fa-solid fa-trash"></i>
+          </button>
+        </div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function playSavedLinkItem(titleKey) {
+  const saved = savedLinksMap[titleKey];
+  const item = CATALOG.find((c) => c.title.toLowerCase() === titleKey);
+  if (!saved || !item) return;
+  closeSettingsModal();
+  openAnimeInfo(item.id);
+  toggleCustomStreamDrawer(true);
+  playCustomStreamInputs();
+}
+
+function removeSavedLink(titleKey) {
+  delete savedLinksMap[titleKey];
+  localStorage.setItem(STORAGE_KEYS.SAVED_LINKS, JSON.stringify(savedLinksMap));
+  updateLibraryBadges();
+  renderSavedLinksManager();
+  renderGrid();
+  showToast("Removed saved link");
+}
+
+function exportSavedLinksJson() {
+  const blob = new Blob([JSON.stringify(savedLinksMap, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "vortex-saved-links.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast("Exported saved links backup");
+}
+
+// ==========================================================================
+// Media Scope & Filtering
+// ==========================================================================
+function setMediaScope(scope) {
+  currentFilter.scope = scope;
+  document.querySelectorAll(".scope-pill").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.scope === scope);
+  });
+  renderGrid();
 }
 
 function matchesYearFilter(anime, yearFilterValue) {
@@ -486,6 +865,13 @@ function matchesLanguageFilter(anime, langValue) {
 
 function renderGrid() {
   let filtered = CATALOG.filter((item) => {
+    const mType = item.mediaType || "anime";
+    if (currentFilter.scope === "anime" && mType !== "anime") return false;
+    if (currentFilter.scope === "movie" && mType !== "movie") return false;
+    if (currentFilter.scope === "series" && mType !== "series") return false;
+    if (currentFilter.scope === "watchlist" && !isWatchlisted(item.id)) return false;
+    if (currentFilter.scope === "saved" && !savedLinksMap[item.title.toLowerCase()]) return false;
+
     const matchCategory = matchesCategoryFilter(item, currentFilter.category);
     const matchLanguage = matchesLanguageFilter(item, currentFilter.language);
     const matchYear = matchesYearFilter(item, currentFilter.year);
@@ -514,7 +900,7 @@ function renderGrid() {
     filtered.sort((a, b) => parseInt(b.year || b.releaseYear || 0, 10) - parseInt(a.year || a.releaseYear || 0, 10));
   }
 
-  resultsCount.textContent = `Showing ${filtered.length} Anime`;
+  resultsCount.textContent = `Showing ${filtered.length} Titles`;
 
   if (filtered.length === 0) {
     animeGrid.innerHTML = "";
@@ -525,14 +911,23 @@ function renderGrid() {
   noResultsMessage.style.display = "none";
   animeGrid.innerHTML = filtered
     .map((anime) => {
-      const seasonText = anime.seasonCount === 1 ? "1 Season" : `${anime.seasonCount} Seasons`;
+      const mType = anime.mediaType || "anime";
+      const seasonText =
+        mType === "movie"
+          ? "Movie"
+          : anime.seasonCount === 1
+            ? "1 Season"
+            : `${anime.seasonCount} Seasons`;
       const yearLabel =
         anime.releaseYear && anime.year && anime.releaseYear !== anime.year
           ? `${anime.releaseYear}–${anime.year}`
           : anime.releaseYear || anime.year;
       const freeBadge = anime.freeYouTube
         ? `<span class="card-free-badge" title="Playable Free Inside Website"><i class="fa-brands fa-youtube"></i> Free</span>`
-        : "";
+        : savedLinksMap[anime.title.toLowerCase()]
+          ? `<span class="card-free-badge" style="background:rgba(6,182,212,0.88)" title="Has Saved Offline Link"><i class="fa-solid fa-link"></i> Saved</span>`
+          : "";
+      const savedWatch = isWatchlisted(anime.id);
 
       return `
       <div class="anime-card" onclick="openAnimeInfo(${anime.id})">
@@ -542,6 +937,9 @@ function renderGrid() {
             <span class="card-rating-badge"><i class="fa-solid fa-star"></i> ${anime.rating}</span>
             <span class="card-lang-badge">${escapeHtml(anime.language)}</span>
           </div>
+          <button type="button" class="card-bookmark-btn ${savedWatch ? "saved" : ""}" onclick="toggleWatchlist(${anime.id}, event)" title="Toggle Watchlist">
+            <i class="${savedWatch ? "fa-solid" : "fa-regular"} fa-bookmark"></i>
+          </button>
           <span class="card-bottom-badge"><i class="fa-solid fa-layer-group"></i> ${seasonText}</span>
           ${freeBadge}
           <div class="card-overlay-actions">
@@ -570,7 +968,8 @@ function resetFilters() {
     year: "all",
     search: "",
     sort: "popular",
-    freeOnly: false
+    freeOnly: false,
+    scope: "all"
   };
 
   categoryFilter.value = "all";
@@ -582,37 +981,426 @@ function resetFilters() {
 
   document.querySelectorAll(".view-toggles .chip[data-sort]").forEach((c) => c.classList.remove("active"));
   document.querySelector(".view-toggles .chip[data-sort='popular']").classList.add("active");
+  document.querySelectorAll(".scope-pill").forEach((b) => b.classList.toggle("active", b.dataset.scope === "all"));
 
   renderGrid();
   showToast("All filters have been reset");
 }
 
 // ==========================================================================
-// Info Panel & Independent Video Player Engine
+// Live Official Discovery (AniList / TVMaze / TMDB)
 // ==========================================================================
-function openAnimeInfo(animeId) {
+function toggleLiveDiscoveryPanel() {
+  const open = liveDiscoveryPanel.style.display === "none";
+  liveDiscoveryPanel.style.display = open ? "flex" : "none";
+  toggleDiscoverPanelBtn.classList.toggle("active", open);
+  if (open && !lastDiscoveryResults.length) {
+    quickDiscoverPreset("movie");
+  }
+}
+
+function setDiscoverStatus(htmlMsg, visible = true) {
+  discoverStatusBar.style.display = visible ? "block" : "none";
+  discoverStatusBar.innerHTML = htmlMsg;
+}
+
+async function quickDiscoverPreset(presetType) {
+  discoverQueryInput.value = "";
+  if (presetType === "anime") discoverProviderSelect.value = "anilist-anime";
+  if (presetType === "movie") discoverProviderSelect.value = "anilist-movie";
+  if (presetType === "series") discoverProviderSelect.value = "tvmaze-series";
+  await runLiveDiscovery(presetType);
+}
+
+async function runLiveDiscovery(presetType = null) {
+  const provider = discoverProviderSelect.value;
+  const queryText = discoverQueryInput.value.trim();
+
+  setDiscoverStatus(`<i class="fa-solid fa-spinner fa-spin"></i> Querying official metadata APIs...`);
+  discoverResultsGrid.innerHTML = "";
+
+  try {
+    let items = [];
+
+    if (provider === "anilist-anime" || provider === "anilist-movie" || (provider === "auto" && (!presetType || presetType !== "series"))) {
+      const format = provider === "anilist-movie" || presetType === "movie" ? "MOVIE" : "TV";
+      const alItems = await searchAniListDiscovery(queryText, format);
+      items.push(...alItems);
+    }
+
+    if (provider === "tvmaze-series" || provider === "auto") {
+      const tvItems = await searchTVMazeDiscovery(queryText || "Dark");
+      items.push(...tvItems);
+    }
+
+    if (provider === "tmdb" || (provider === "auto" && sitePrefs.tmdbKey)) {
+      if (!sitePrefs.tmdbKey) {
+        setDiscoverStatus("To query TMDB directly, add your optional TMDB v3 API Key in <strong>Settings → Site &amp; Player Settings</strong>.");
+        return;
+      }
+      const tmdbItems = await searchTMDBDiscovery(queryText || "Inception");
+      items.push(...tmdbItems);
+    }
+
+    lastDiscoveryResults = items.slice(0, 12);
+    if (!lastDiscoveryResults.length) {
+      setDiscoverStatus("No results found. Try another title or source.");
+      return;
+    }
+
+    setDiscoverStatus(`Found <strong>${lastDiscoveryResults.length}</strong> official titles. Click <strong>Open</strong> to watch or <strong>+ Add</strong> to save into your catalog.`, true);
+    discoverResultsGrid.innerHTML = lastDiscoveryResults
+      .map(
+        (d, idx) => `
+        <div class="discover-card">
+          <img src="${escapeHtml(d.image)}" alt="${escapeHtml(d.title)}" class="discover-card-img" loading="lazy" />
+          <div class="discover-card-body">
+            <div class="discover-card-title">${escapeHtml(d.title)}</div>
+            <div class="discover-card-meta">
+              <span>${escapeHtml(d.sourceLabel)}</span>
+              <span>★ ${d.rating} • ${escapeHtml(d.year)}</span>
+            </div>
+            <div class="discover-card-actions">
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1" onclick="openDiscoveredItem(${idx}, false)">
+                <i class="fa-solid fa-play"></i> Open
+              </button>
+              <button type="button" class="btn btn-glass btn-sm" onclick="openDiscoveredItem(${idx}, true)" title="Save to Catalog">
+                <i class="fa-solid fa-plus"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      `
+      )
+      .join("");
+  } catch (err) {
+    setDiscoverStatus(`Discovery error: ${escapeHtml(err.message)}`);
+  }
+}
+
+async function searchAniListDiscovery(searchText, format = "TV") {
+  const query = searchText
+    ? `query ($search: String, $format: MediaFormat) {
+        Page(page: 1, perPage: 6) {
+          media(search: $search, type: ANIME, format: $format, sort: POPULARITY_DESC) {
+            id title { romaji english } coverImage { large extraLarge } seasonYear averageScore genres
+          }
+        }
+      }`
+    : `query ($format: MediaFormat) {
+        Page(page: 1, perPage: 6) {
+          media(type: ANIME, format: $format, sort: POPULARITY_DESC) {
+            id title { romaji english } coverImage { large extraLarge } seasonYear averageScore genres
+          }
+        }
+      }`;
+
+  const res = await fetch("https://graphql.anilist.co", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ query, variables: searchText ? { search: searchText, format } : { format } })
+  });
+  const json = await res.json();
+  return (json?.data?.Page?.media || []).map((m) => ({
+    provider: "anilist",
+    anilistId: m.id,
+    mediaType: format === "MOVIE" ? "movie" : "anime",
+    sourceLabel: format === "MOVIE" ? "AniList Movie" : "AniList Anime",
+    title: m.title.english || m.title.romaji,
+    image: m.coverImage.extraLarge || m.coverImage.large,
+    year: String(m.seasonYear || "—"),
+    rating: m.averageScore ? Math.round((m.averageScore / 10) * 10) / 10 : 8.2
+  }));
+}
+
+async function searchTVMazeDiscovery(searchText) {
+  const res = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(searchText)}`);
+  if (!res.ok) return [];
+  const list = await res.json();
+  return list
+    .filter((entry) => entry.show?.image?.medium)
+    .slice(0, 6)
+    .map(({ show }) => ({
+      provider: "tvmaze",
+      tvmazeShow: show,
+      mediaType: "series",
+      sourceLabel: "TVMaze Series",
+      title: show.name,
+      image: show.image.original || show.image.medium,
+      year: (show.premiered || "—").slice(0, 4),
+      rating: show.rating?.average || 8.0
+    }));
+}
+
+async function searchTMDBDiscovery(searchText) {
+  const res = await fetch(
+    `https://api.themoviedb.org/3/search/multi?api_key=${encodeURIComponent(sitePrefs.tmdbKey)}&query=${encodeURIComponent(searchText)}`
+  );
+  if (!res.ok) throw new Error(`TMDB returned HTTP ${res.status}`);
+  const data = await res.json();
+  return (data.results || [])
+    .filter((r) => (r.media_type === "movie" || r.media_type === "tv") && r.poster_path)
+    .slice(0, 6)
+    .map((r) => ({
+      provider: "tmdb",
+      tmdbItem: r,
+      mediaType: r.media_type === "movie" ? "movie" : "series",
+      sourceLabel: r.media_type === "movie" ? "TMDB Movie" : "TMDB Series",
+      title: r.title || r.name,
+      image: `https://image.tmdb.org/t/p/w500${r.poster_path}`,
+      year: (r.release_date || r.first_air_date || "—").slice(0, 4),
+      rating: r.vote_average ? Math.round(r.vote_average * 10) / 10 : 7.8
+    }));
+}
+
+async function openDiscoveredItem(idx, saveOnly = false) {
+  const d = lastDiscoveryResults[idx];
+  if (!d) return;
+
+  const existing = CATALOG.find((c) => c.title.toLowerCase() === d.title.toLowerCase());
+  if (existing) {
+    if (!saveOnly) openAnimeInfo(existing.id);
+    else showToast(`${existing.title} is already in your catalog`);
+    return;
+  }
+
+  setDiscoverStatus(`<i class="fa-solid fa-spinner fa-spin"></i> Loading full official details for <strong>${escapeHtml(d.title)}</strong>...`);
+  try {
+    let record;
+    if (d.provider === "anilist") {
+      record = await fetchOfficialAnimeRecord({ id: d.anilistId });
+      record.mediaType = d.mediaType;
+    } else if (d.provider === "tvmaze") {
+      record = await fetchTVMazeFullRecord(d.tvmazeShow);
+    } else {
+      record = await fetchTMDBFullRecord(d.tmdbItem);
+    }
+
+    const customList = getCustomAnimeList().filter((c) => c.title.toLowerCase() !== record.title.toLowerCase());
+    customList.push(record);
+    saveCustomAnimeList(customList);
+    loadCatalog();
+    renderGrid();
+
+    setDiscoverStatus(`Loaded <strong>${escapeHtml(record.title)}</strong> (${record.seasonCount} season${record.seasonCount > 1 ? "s" : ""}, ${record.totalEpisodes} episodes).`);
+    showToast(`Added ${record.title}`);
+    if (!saveOnly) openAnimeInfo(record.id);
+  } catch (err) {
+    setDiscoverStatus(`Failed to load details: ${escapeHtml(err.message)}`);
+  }
+}
+
+async function fetchTVMazeFullRecord(show) {
+  const [seasonsRes, epsRes, castRes] = await Promise.all([
+    fetch(`https://api.tvmaze.com/shows/${show.id}/seasons`),
+    fetch(`https://api.tvmaze.com/shows/${show.id}/episodes`),
+    fetch(`https://api.tvmaze.com/shows/${show.id}/cast`)
+  ]);
+  const tmSeasons = seasonsRes.ok ? await seasonsRes.json() : [];
+  const tmEpisodes = epsRes.ok ? await epsRes.json() : [];
+  const tmCast = castRes.ok ? await castRes.json() : [];
+
+  const today = new Date().toISOString().slice(0, 10);
+  const epMap = new Map();
+  tmEpisodes.forEach((ep) => {
+    if (ep.airdate && ep.airdate > today) return;
+    const sNum = ep.season || 1;
+    if (!epMap.has(sNum)) epMap.set(sNum, []);
+    epMap.get(sNum).push({
+      number: ep.number || epMap.get(sNum).length + 1,
+      title: (ep.name || `Episode ${ep.number}`).trim(),
+      synopsis: stripHtmlClient(ep.summary) || "Official episode synopsis unavailable.",
+      airdate: ep.airdate || "",
+      runtime: ep.runtime || show.runtime || 45
+    });
+  });
+
+  const seasonMetaMap = new Map(tmSeasons.map((s) => [s.number, s]));
+  const years = new Set();
+  const seasons = Array.from(epMap.keys())
+    .sort((a, b) => a - b)
+    .map((sNum) => {
+      const eps = epMap.get(sNum).sort((a, b) => a.number - b.number);
+      const meta = seasonMetaMap.get(sNum) || {};
+      const sYear = (meta.premiereDate || eps[0]?.airdate || show.premiered || "").slice(0, 4);
+      if (sYear) years.add(sYear);
+      return {
+        seasonNumber: sNum,
+        title: meta.name ? `Season ${sNum}: ${meta.name}` : `Season ${sNum}`,
+        year: sYear,
+        episodeCount: eps.length,
+        episodes: eps
+      };
+    });
+
+  const firstYear = (show.premiered || "").slice(0, 4) || "2024";
+  if (firstYear) years.add(firstYear);
+  const genres = show.genres?.length ? show.genres : ["Action"];
+  const nextId = Math.max(0, ...CATALOG.map((c) => c.id || 0)) + 1;
+
+  return {
+    id: nextId,
+    mediaType: "series",
+    title: show.name,
+    romajiTitle: show.network?.name || show.webChannel?.name || "TV Series",
+    category: genres[0],
+    filterCategories: genres,
+    genres,
+    studio: show.network?.name || show.webChannel?.name || "TV Network",
+    language: "English (Dub)",
+    languages: ["English (Dub)"],
+    year: seasons[seasons.length - 1]?.year || firstYear,
+    releaseYear: firstYear,
+    years: Array.from(years).sort(),
+    rating: show.rating?.average || 8.0,
+    duration: `${show.averageRuntime || show.runtime || 45}m / Ep`,
+    totalEpisodes: seasons.reduce((acc, s) => acc + s.episodeCount, 0),
+    seasonCount: seasons.length || 1,
+    image: show.image?.original || show.image?.medium || "",
+    banner: show.image?.original || show.image?.medium || "",
+    trailerId: "",
+    embedUrl: "",
+    description: stripHtmlClient(show.summary),
+    cast: tmCast.slice(0, 8).map((c) => ({
+      character: c.character?.name || "Character",
+      role: "Cast",
+      image: c.character?.image?.medium || c.person?.image?.medium || "",
+      voiceActor: c.person?.name || "Actor"
+    })),
+    seasons: seasons.length
+      ? seasons
+      : [
+          {
+            seasonNumber: 1,
+            title: "Season 1",
+            year: firstYear,
+            episodeCount: 1,
+            episodes: [{ number: 1, title: show.name, synopsis: stripHtmlClient(show.summary), airdate: firstYear, runtime: 45 }]
+          }
+        ]
+  };
+}
+
+async function fetchTMDBFullRecord(item) {
+  const isMovie = item.media_type === "movie";
+  const detailUrl = `https://api.themoviedb.org/3/${isMovie ? "movie" : "tv"}/${item.id}?api_key=${encodeURIComponent(sitePrefs.tmdbKey)}&append_to_response=videos,credits`;
+  const res = await fetch(detailUrl);
+  const d = await res.json();
+  const ytTrailer = (d.videos?.results || []).find((v) => v.site === "YouTube" && v.type === "Trailer") || (d.videos?.results || []).find((v) => v.site === "YouTube");
+  const title = d.title || d.name;
+  const year = (d.release_date || d.first_air_date || "2024").slice(0, 4);
+  const genres = (d.genres || []).map((g) => g.name);
+  const nextId = Math.max(0, ...CATALOG.map((c) => c.id || 0)) + 1;
+
+  const seasons = isMovie
+    ? [
+        {
+          seasonNumber: 1,
+          title: "Feature Film",
+          year,
+          episodeCount: 1,
+          episodes: [
+            {
+              number: 1,
+              title,
+              synopsis: d.overview || "Official synopsis unavailable.",
+              airdate: d.release_date || year,
+              runtime: d.runtime || 120
+            }
+          ]
+        }
+      ]
+    : (d.seasons || [])
+        .filter((s) => s.season_number > 0)
+        .map((s) => ({
+          seasonNumber: s.season_number,
+          title: s.name || `Season ${s.season_number}`,
+          year: (s.air_date || year).slice(0, 4),
+          episodeCount: s.episode_count || 1,
+          episodes: Array.from({ length: Math.min(24, s.episode_count || 1) }, (_, i) => ({
+            number: i + 1,
+            title: `Episode ${i + 1}`,
+            synopsis: s.overview || d.overview || "Episode details from TMDB.",
+            airdate: s.air_date || year,
+            runtime: d.episode_run_time?.[0] || 45
+          }))
+        }));
+
+  return {
+    id: nextId,
+    mediaType: isMovie ? "movie" : "series",
+    title,
+    romajiTitle: d.tagline || (isMovie ? "Feature Film" : "TV Series"),
+    category: genres[0] || "Action",
+    filterCategories: genres.length ? genres : ["Action"],
+    genres: genres.length ? genres : ["Action"],
+    studio: d.production_companies?.[0]?.name || "TMDB Official",
+    language: "English (Dub)",
+    languages: ["English (Dub)"],
+    year,
+    releaseYear: year,
+    years: [year],
+    rating: d.vote_average ? Math.round(d.vote_average * 10) / 10 : 7.8,
+    duration: isMovie ? `${d.runtime || 120}m` : `${d.episode_run_time?.[0] || 45}m / Ep`,
+    totalEpisodes: seasons.reduce((a, s) => a + s.episodeCount, 0),
+    seasonCount: seasons.length || 1,
+    image: d.poster_path ? `https://image.tmdb.org/t/p/w500${d.poster_path}` : "",
+    banner: d.backdrop_path ? `https://image.tmdb.org/t/p/w1280${d.backdrop_path}` : "",
+    trailerId: ytTrailer?.key || "",
+    embedUrl: ytTrailer?.key ? `https://www.youtube.com/embed/${ytTrailer.key}?rel=0` : "",
+    description: d.overview || "",
+    cast: (d.credits?.cast || []).slice(0, 8).map((c) => ({
+      character: c.character || "Role",
+      role: "Cast",
+      image: c.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : "",
+      voiceActor: c.name
+    })),
+    seasons
+  };
+}
+
+// ==========================================================================
+// Info Panel & Multi-Format Independent Video Player Engine
+// ==========================================================================
+function openAnimeInfo(animeId, resumeHistoryItem = null) {
   const anime = CATALOG.find((a) => a.id === animeId);
   if (!anime) return;
 
   activeAnime = anime;
-  activeSeasonNumber = anime.seasons && anime.seasons.length ? anime.seasons[0].seasonNumber : 1;
-  activeEpisodeNumber = null;
+  activeSeasonNumber = resumeHistoryItem?.seasonNumber || (anime.seasons?.[0]?.seasonNumber ?? 1);
+  activeEpisodeNumber = resumeHistoryItem?.episodeNumber || null;
 
   modalTitle.textContent = anime.title;
   modalSubtitle.textContent = anime.romajiTitle !== anime.title ? anime.romajiTitle : `${anime.studio} • ${anime.releaseYear}`;
   modalBadge.textContent = anime.language;
+  updateModalBookmarkIcon();
 
-  // 1. Setup Independent Player (starts with Official Trailer as first thing)
+  // Pre-fill saved offline links if any exist for this title
+  const saved = savedLinksMap[anime.title.toLowerCase()];
+  customSubUrlInput.value = saved?.subUrl || "";
+  customDubUrlInput.value = saved?.dubUrl || "";
+  playerMediaLoader.style.display = "none";
+
+  // 1. Setup Player Mode
   const hasFree = Boolean(anime.freeYouTube);
   switchEpisodeBtn.style.display = hasFree ? "inline-flex" : "none";
   playerFreeBadge.style.display = hasFree ? "inline-flex" : "none";
-  switchPlayerMode("trailer");
 
-  // 2. Populate Anime Info (Poster, Stats, Genres, Summary, Cast)
+  if (resumeHistoryItem && resumeHistoryItem.mode === "episode" && hasFree) {
+    switchPlayerMode("episode", resumeHistoryItem.currentTime);
+  } else if (resumeHistoryItem && resumeHistoryItem.mode === "custom" && (saved?.subUrl || saved?.dubUrl)) {
+    toggleCustomStreamDrawer(true);
+    playStreamUrl(saved.subUrl || saved.dubUrl, "Saved Stream", resumeHistoryItem.currentTime);
+  } else {
+    switchPlayerMode("trailer");
+  }
+
+  // 2. Populate Info (Poster, Stats, Genres, Summary, Cast)
   infoPoster.src = anime.image;
   infoPoster.alt = `${anime.title} Official Poster`;
 
-  const seasonCountLabel = anime.seasonCount === 1 ? "1 Season" : `${anime.seasonCount} Seasons`;
+  const seasonCountLabel =
+    anime.mediaType === "movie" ? "Feature Film" : anime.seasonCount === 1 ? "1 Season" : `${anime.seasonCount} Seasons`;
   infoStatsPills.innerHTML = `
     <span class="info-stat-pill star"><i class="fa-solid fa-star"></i> ${anime.rating} / 10</span>
     <span class="info-stat-pill"><i class="fa-solid fa-calendar-days"></i> ${escapeHtml(anime.releaseYear)}</span>
@@ -644,7 +1432,7 @@ function openAnimeInfo(animeId) {
     )
     .join("");
 
-  // 3. Populate Season Icon & Selector
+  // 3. Season Selector
   seasonCountBadge.textContent = seasonCountLabel;
   seasonSelect.innerHTML = anime.seasons
     .map(
@@ -663,34 +1451,50 @@ function openAnimeInfo(animeId) {
     )
     .join("");
 
-  // 4. Populate Serial Episodes
-  selectSeason(activeSeasonNumber);
+  // 4. Serial Episodes
+  selectSeason(activeSeasonNumber, resumeHistoryItem?.episodeNumber || null);
 
   animeInfoModal.classList.add("open");
   document.body.style.overflow = "hidden";
   if (infoModalScroll) infoModalScroll.scrollTop = 0;
 }
 
-function switchPlayerMode(mode) {
-  if (!activeAnime) return;
-  playerMode = mode;
+function updateSourceSwitchButtons(mode) {
   switchTrailerBtn.classList.toggle("active", mode === "trailer");
   switchEpisodeBtn.classList.toggle("active", mode === "episode");
+  switchCustomBtn.classList.toggle("active", mode === "custom");
+}
+
+function toggleCustomStreamDrawer(forceOpen) {
+  const shouldOpen = typeof forceOpen === "boolean" ? forceOpen : playerMediaLoader.style.display === "none";
+  playerMediaLoader.style.display = shouldOpen ? "flex" : "none";
+  if (shouldOpen) updateSourceSwitchButtons("custom");
+}
+
+function switchPlayerMode(mode, resumeTime = 0) {
+  if (!activeAnime) return;
+  playerMode = mode;
+  updateSourceSwitchButtons(mode);
 
   if (mode === "trailer") {
     playerModeLabel.textContent = "Official Trailer";
     vpNowPlayingTag.textContent = "Official Trailer";
     if (activeAnime.trailerId) {
       loadYouTubeIntoPlayer({ type: "video", videoId: activeAnime.trailerId, autoplay: false });
+    } else {
+      switchToNativeMode();
+      resetNativePlayer();
+      vpNowPlayingTag.textContent = "Load Stream / File";
+      toggleCustomStreamDrawer(true);
     }
-  } else {
+  } else if (mode === "episode") {
     playerModeLabel.textContent = `${activeAnime.title} — Free Official Stream`;
-    loadEpisodeStream(activeEpisodeNumber || 1);
+    loadEpisodeStream(activeEpisodeNumber || 1, null, resumeTime);
   }
   updateSubtitleOverlay();
 }
 
-function loadEpisodeStream(epNumber, overridePlaylistId = null) {
+function loadEpisodeStream(epNumber, overridePlaylistId = null, resumeTime = 0) {
   if (!activeAnime || !activeAnime.freeYouTube) return;
   const free = activeAnime.freeYouTube;
   const targetEp = epNumber || free.episodeNumber || 1;
@@ -708,31 +1512,199 @@ function loadEpisodeStream(epNumber, overridePlaylistId = null) {
       type: "playlist",
       playlistId,
       index: Math.max(0, targetEp - 1),
-      autoplay: true
+      autoplay: true,
+      startSeconds: resumeTime
     });
   } else if (free.videoId) {
     loadYouTubeIntoPlayer({
       type: "video",
       videoId: free.videoId,
-      autoplay: true
+      autoplay: true,
+      startSeconds: resumeTime
     });
   }
   updateSubtitleOverlay();
 }
 
+function playCustomStreamInputs() {
+  const useDub = psAudioSelect.value === "dub" && customDubUrlInput.value.trim();
+  const rawUrl = (useDub ? customDubUrlInput.value : customSubUrlInput.value || customDubUrlInput.value).trim();
+  if (!rawUrl) {
+    showToast("Enter a .mp4, .m3u8 (HLS), or YouTube link");
+    return;
+  }
+  playStreamUrl(rawUrl, useDub ? "Custom Dub" : "Custom Stream");
+}
+
+function playStreamUrl(rawUrl, label = "Custom Stream", resumeTime = 0) {
+  playerMode = "custom";
+  updateSourceSwitchButtons("custom");
+  const ytParsed = parseYouTubeInput(rawUrl);
+
+  if (ytParsed) {
+    playerModeLabel.textContent = `${activeAnime ? activeAnime.title + " — " : ""}${label}`;
+    vpNowPlayingTag.textContent = label;
+    if (ytParsed.playlistSub) {
+      loadYouTubeIntoPlayer({
+        type: "playlist",
+        playlistId: ytParsed.playlistSub,
+        index: Math.max(0, (activeEpisodeNumber || 1) - 1),
+        autoplay: true,
+        startSeconds: resumeTime
+      });
+    } else if (ytParsed.videoId) {
+      loadYouTubeIntoPlayer({
+        type: "video",
+        videoId: ytParsed.videoId,
+        autoplay: true,
+        startSeconds: resumeTime
+      });
+    }
+    return;
+  }
+
+  const isHls = rawUrl.toLowerCase().includes(".m3u8");
+  playerModeLabel.textContent = `${activeAnime ? activeAnime.title + " — " : ""}${isHls ? "HLS Stream" : "Direct Video"}`;
+  vpNowPlayingTag.textContent = isHls ? "HLS .m3u8" : "MP4 / Stream";
+  loadNativeVideoStream(rawUrl, isHls, resumeTime);
+}
+
+// Switch between YouTube & HTML5/HLS engines
+function switchToYouTubeMode() {
+  activeEngine = "youtube";
+  resetNativePlayer();
+  nativeVideoPlayer.style.display = "none";
+  ytPlayerMount.style.display = "block";
+  resetQualityDropdownToYouTube();
+}
+
+function switchToNativeMode() {
+  activeEngine = "native";
+  stopProgressLoop();
+  if (ytPlayer && typeof ytPlayer.stopVideo === "function") ytPlayer.stopVideo();
+  ytPlayerMount.style.display = "none";
+  nativeVideoPlayer.style.display = "block";
+  vortexPlayerShell.classList.add("yt-api-ready");
+}
+
+function resetNativePlayer() {
+  if (hlsInstance) {
+    hlsInstance.destroy();
+    hlsInstance = null;
+  }
+  nativeVideoPlayer.pause();
+  nativeVideoPlayer.removeAttribute("src");
+  nativeVideoPlayer.load();
+}
+
+function loadNativeVideoStream(srcUrl, isHls = false, resumeTime = 0) {
+  switchToNativeMode();
+  resetNativePlayer();
+
+  const applyResumeAndPlay = () => {
+    nativeVideoPlayer.volume = Number(vpVolumeSlider.value || 85) / 100;
+    nativeVideoPlayer.playbackRate = Number(psSpeedSelect.value || 1);
+    if (resumeTime > 0) nativeVideoPlayer.currentTime = resumeTime;
+    nativeVideoPlayer.play().catch(() => {});
+  };
+
+  if (isHls && typeof Hls !== "undefined" && Hls.isSupported()) {
+    hlsInstance = new Hls({ enableWorker: true });
+    hlsInstance.loadSource(srcUrl);
+    hlsInstance.attachMedia(nativeVideoPlayer);
+    hlsInstance.on(Hls.Events.MANIFEST_PARSED, (_ev, data) => {
+      populateHlsQualityOptions(data.levels || []);
+      applyResumeAndPlay();
+    });
+    hlsInstance.on(Hls.Events.ERROR, (_ev, data) => {
+      if (data.fatal) showToast(`HLS stream error: ${data.details}`);
+    });
+  } else {
+    nativeVideoPlayer.src = srcUrl;
+    nativeVideoPlayer.addEventListener("loadedmetadata", applyResumeAndPlay, { once: true });
+  }
+}
+
+function populateHlsQualityOptions(levels) {
+  psQualitySelect.innerHTML = `<option value="hls:-1" selected>Auto (Adaptive)</option>`;
+  levels.forEach((lvl, idx) => {
+    const label = lvl.height ? `${lvl.height}p` : `Level ${idx + 1}`;
+    psQualitySelect.innerHTML += `<option value="hls:${idx}">${label}</option>`;
+  });
+}
+
+function resetQualityDropdownToYouTube() {
+  psQualitySelect.innerHTML = `
+    <option value="default" selected>Auto</option>
+    <option value="hd1080">1080p HD</option>
+    <option value="hd720">720p HD</option>
+    <option value="large">480p SD</option>
+    <option value="medium">360p</option>
+  `;
+}
+
+// .SRT -> .VTT Subtitle Converter & Cue Renderer
+function srtToVtt(srtText) {
+  const normalized = srtText.replace(/\r+/g, "").trim();
+  if (normalized.startsWith("WEBVTT")) return normalized;
+  const vttBody = normalized
+    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2")
+    .replace(/(\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+  return `WEBVTT\n\n${vttBody}\n`;
+}
+
+function attachSubtitleText(rawText, fileName = "subtitles.vtt") {
+  const vttContent = srtToVtt(rawText);
+  if (currentSubtitleBlobUrl) URL.revokeObjectURL(currentSubtitleBlobUrl);
+  currentSubtitleBlobUrl = URL.createObjectURL(new Blob([vttContent], { type: "text/vtt" }));
+
+  // Remove prior tracks
+  nativeVideoPlayer.querySelectorAll("track").forEach((t) => t.remove());
+  const track = document.createElement("track");
+  track.kind = "subtitles";
+  track.label = fileName;
+  track.srclang = "en";
+  track.src = currentSubtitleBlobUrl;
+  track.default = true;
+  nativeVideoPlayer.appendChild(track);
+
+  track.addEventListener("load", () => {
+    const textTrack = nativeVideoPlayer.textTracks?.[0];
+    if (!textTrack) return;
+    textTrack.mode = "hidden"; // Render cleanly in our glass overlay!
+    textTrack.oncuechange = () => {
+      if (!subtitlesOn) return;
+      const cue = textTrack.activeCues?.[0];
+      playerSubtitleText.textContent = cue ? cue.text : "";
+      playerSubtitlesOverlay.style.display = cue ? "block" : "none";
+    };
+  });
+
+  subtitlesOn = true;
+  psAudioSelect.value = "sub";
+  updateSubtitleOverlay();
+  showToast(`Loaded subtitles: ${fileName}`);
+}
+
+function toggleNativeSubtitleTracks(enabled) {
+  if (!nativeVideoPlayer.textTracks) return;
+  for (let i = 0; i < nativeVideoPlayer.textTracks.length; i++) {
+    nativeVideoPlayer.textTracks[i].mode = enabled ? "hidden" : "disabled";
+  }
+}
+
 function loadYouTubeIntoPlayer(config) {
+  switchToYouTubeMode();
   if (!ytApiReady || typeof YT === "undefined" || !YT.Player) {
     ytPendingLoad = config;
     vortexPlayerShell.classList.remove("yt-api-ready");
-    // Direct iframe fallback until YT API finishes initializing
-    const mount = document.getElementById("ytPlayerMount");
-    if (mount && !ytPlayer) {
+    if (ytPlayerMount && !ytPlayer) {
       const origin = window.location.protocol.startsWith("http") ? `&origin=${encodeURIComponent(window.location.origin)}` : "";
       const src =
         config.type === "playlist"
           ? `https://www.youtube.com/embed/videoseries?list=${config.playlistId}&index=${config.index || 0}&controls=1&modestbranding=1&rel=0&enablejsapi=1${origin}`
           : `https://www.youtube.com/embed/${config.videoId}?controls=1&modestbranding=1&rel=0&enablejsapi=1${config.autoplay ? "&autoplay=1" : ""}${origin}`;
-      mount.innerHTML = `<iframe src="${src}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+      ytPlayerMount.innerHTML = `<iframe src="${src}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
     }
     return;
   }
@@ -750,8 +1722,7 @@ function loadYouTubeIntoPlayer(config) {
   }
 
   if (!ytPlayer) {
-    const mount = document.getElementById("ytPlayerMount");
-    mount.innerHTML = `<div id="ytApiFrameHost"></div>`;
+    ytPlayerMount.innerHTML = `<div id="ytApiFrameHost"></div>`;
     const initOpts = {
       width: "100%",
       height: "100%",
@@ -761,34 +1732,32 @@ function loadYouTubeIntoPlayer(config) {
           vortexPlayerShell.classList.add("yt-api-ready");
           ev.target.setVolume(Number(vpVolumeSlider.value || 85));
           if (config.type === "playlist") {
-            ev.target.loadPlaylist({ list: config.playlistId, listType: "playlist", index: config.index || 0 });
+            ev.target.loadPlaylist({ list: config.playlistId, listType: "playlist", index: config.index || 0, startSeconds: config.startSeconds || 0 });
           } else if (config.autoplay) {
-            ev.target.playVideo();
+            ev.target.loadVideoById({ videoId: config.videoId, startSeconds: config.startSeconds || 0 });
           }
           startProgressLoop();
         },
         onStateChange: handleYTStateChange
       }
     };
-    if (config.type === "video") {
-      initOpts.videoId = config.videoId;
-    }
+    if (config.type === "video") initOpts.videoId = config.videoId;
     ytPlayer = new YT.Player("ytApiFrameHost", initOpts);
   } else {
     vortexPlayerShell.classList.add("yt-api-ready");
     if (config.type === "playlist") {
-      ytPlayer.loadPlaylist({ list: config.playlistId, listType: "playlist", index: config.index || 0 });
+      ytPlayer.loadPlaylist({ list: config.playlistId, listType: "playlist", index: config.index || 0, startSeconds: config.startSeconds || 0 });
     } else if (config.autoplay) {
-      ytPlayer.loadVideoById(config.videoId);
+      ytPlayer.loadVideoById({ videoId: config.videoId, startSeconds: config.startSeconds || 0 });
     } else {
-      ytPlayer.cueVideoById(config.videoId);
+      ytPlayer.cueVideoById({ videoId: config.videoId, startSeconds: config.startSeconds || 0 });
     }
     startProgressLoop();
   }
 }
 
 function handleYTStateChange(event) {
-  if (typeof YT === "undefined") return;
+  if (typeof YT === "undefined" || activeEngine !== "youtube") return;
   if (event.data === YT.PlayerState.PLAYING) {
     isPlaying = true;
     updatePlayIcons(true);
@@ -797,6 +1766,7 @@ function handleYTStateChange(event) {
   } else if (event.data === YT.PlayerState.PAUSED) {
     isPlaying = false;
     updatePlayIcons(false);
+    recordWatchProgress();
   } else if (event.data === YT.PlayerState.ENDED) {
     isPlaying = false;
     updatePlayIcons(false);
@@ -814,21 +1784,27 @@ function updatePlayIcons(playing) {
 }
 
 function togglePlayerPlay() {
-  if (!ytPlayer || typeof ytPlayer.getPlayerState !== "function") return;
-  const state = ytPlayer.getPlayerState();
-  if (state === 1) {
-    ytPlayer.pauseVideo();
-  } else {
-    ytPlayer.playVideo();
+  if (activeEngine === "native") {
+    if (nativeVideoPlayer.paused) nativeVideoPlayer.play().catch(() => {});
+    else nativeVideoPlayer.pause();
+    return;
   }
+  if (!ytPlayer || typeof ytPlayer.getPlayerState !== "function") return;
+  if (ytPlayer.getPlayerState() === 1) ytPlayer.pauseVideo();
+  else ytPlayer.playVideo();
 }
 
 function seekRelative(deltaSec) {
+  if (activeEngine === "native") {
+    const dur = nativeVideoPlayer.duration || 0;
+    const cur = nativeVideoPlayer.currentTime || 0;
+    nativeVideoPlayer.currentTime = Math.max(0, Math.min(dur || cur + deltaSec, cur + deltaSec));
+    return;
+  }
   if (!ytPlayer || typeof ytPlayer.getCurrentTime !== "function") return;
   const cur = ytPlayer.getCurrentTime() || 0;
   const dur = ytPlayer.getDuration() || 0;
-  const next = Math.max(0, Math.min(dur || cur + deltaSec, cur + deltaSec));
-  ytPlayer.seekTo(next, true);
+  ytPlayer.seekTo(Math.max(0, Math.min(dur || cur + deltaSec, cur + deltaSec)), true);
 }
 
 function skipIntro() {
@@ -839,7 +1815,10 @@ function skipIntro() {
 function seekFromProgressBar(e) {
   const rect = e.currentTarget.getBoundingClientRect();
   const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-  if (ytPlayer && typeof ytPlayer.getDuration === "function") {
+  if (activeEngine === "native") {
+    const dur = nativeVideoPlayer.duration || 0;
+    if (dur > 0) nativeVideoPlayer.currentTime = ratio * dur;
+  } else if (ytPlayer && typeof ytPlayer.getDuration === "function") {
     const dur = ytPlayer.getDuration() || 0;
     if (dur > 0) ytPlayer.seekTo(ratio * dur, true);
   }
@@ -848,6 +1827,12 @@ function seekFromProgressBar(e) {
 }
 
 function togglePlayerMute() {
+  if (activeEngine === "native") {
+    nativeVideoPlayer.muted = !nativeVideoPlayer.muted;
+    isMuted = nativeVideoPlayer.muted;
+    updateVolumeIcon(isMuted ? 0 : Number(vpVolumeSlider.value || 85));
+    return;
+  }
   if (!ytPlayer) return;
   if (isMuted) {
     ytPlayer.unMute();
@@ -861,20 +1846,16 @@ function togglePlayerMute() {
 }
 
 function updateVolumeIcon(vol) {
-  if (vol === 0 || isMuted) {
-    vpMuteBtn.innerHTML = `<i class="fa-solid fa-volume-xmark"></i>`;
-  } else if (vol < 50) {
-    vpMuteBtn.innerHTML = `<i class="fa-solid fa-volume-low"></i>`;
-  } else {
-    vpMuteBtn.innerHTML = `<i class="fa-solid fa-volume-high"></i>`;
-  }
+  if (vol === 0 || isMuted) vpMuteBtn.innerHTML = `<i class="fa-solid fa-volume-xmark"></i>`;
+  else if (vol < 50) vpMuteBtn.innerHTML = `<i class="fa-solid fa-volume-low"></i>`;
+  else vpMuteBtn.innerHTML = `<i class="fa-solid fa-volume-high"></i>`;
 }
 
 function togglePlayerSubtitles() {
   subtitlesOn = !subtitlesOn;
-  vpSubtitleBtn.classList.toggle("active", subtitlesOn);
   if (!subtitlesOn) psAudioSelect.value = "off";
   else if (psAudioSelect.value === "off") psAudioSelect.value = "sub";
+  toggleNativeSubtitleTracks(subtitlesOn);
   updateSubtitleOverlay();
 }
 
@@ -882,6 +1863,10 @@ function updateSubtitleOverlay() {
   vpSubtitleBtn.classList.toggle("active", subtitlesOn);
   if (!subtitlesOn || !activeAnime) {
     playerSubtitlesOverlay.style.display = "none";
+    return;
+  }
+  // If native video has loaded .vtt/.srt cues, oncuechange handles text
+  if (activeEngine === "native" && nativeVideoPlayer.textTracks?.length > 0) {
     return;
   }
   const epLabel = activeEpisodeNumber ? `S${activeSeasonNumber} • EP ${String(activeEpisodeNumber).padStart(2, "0")}` : "Trailer";
@@ -899,6 +1884,18 @@ function toggleTheaterMode() {
   document.getElementById("vpTheaterBtn").classList.toggle("active", vortexPlayerShell.classList.contains("theater"));
 }
 
+function togglePictureInPicture() {
+  if (activeEngine !== "native" || !document.pictureInPictureEnabled) {
+    showToast("Picture-in-Picture works with Direct .mp4 / .m3u8 or Local Video streams");
+    return;
+  }
+  if (document.pictureInPictureElement) {
+    document.exitPictureInPicture().catch(() => {});
+  } else {
+    nativeVideoPlayer.requestPictureInPicture?.().catch(() => {});
+  }
+}
+
 function togglePlayerFullscreen() {
   if (!document.fullscreenElement) {
     vortexPlayerShell.requestFullscreen?.().catch(() => {});
@@ -910,7 +1907,7 @@ function togglePlayerFullscreen() {
 function startProgressLoop() {
   stopProgressLoop();
   progressTimer = setInterval(() => {
-    if (!ytPlayer || typeof ytPlayer.getCurrentTime !== "function") return;
+    if (activeEngine !== "youtube" || !ytPlayer || typeof ytPlayer.getCurrentTime !== "function") return;
     const cur = ytPlayer.getCurrentTime() || 0;
     const dur = ytPlayer.getDuration() || 0;
     const loaded = typeof ytPlayer.getVideoLoadedFraction === "function" ? ytPlayer.getVideoLoadedFraction() : 0;
@@ -921,6 +1918,8 @@ function startProgressLoop() {
       vpBufferedBar.style.width = `${Math.min(100, loaded * 100)}%`;
     }
     vpTimeDisplay.textContent = `${formatTime(cur)} / ${formatTime(dur)}`;
+    historySaveCounter++;
+    if (isPlaying && historySaveCounter % 6 === 0) recordWatchProgress();
   }, 500);
 }
 
@@ -950,13 +1949,13 @@ function playAdjacentEpisode(offset) {
 // ==========================================================================
 // Season & Serial Episodes
 // ==========================================================================
-function selectSeason(seasonNumber) {
+function selectSeason(seasonNumber, highlightEp = null) {
   if (!activeAnime) return;
   const season = activeAnime.seasons.find((s) => s.seasonNumber === seasonNumber) || activeAnime.seasons[0];
   if (!season) return;
 
   activeSeasonNumber = season.seasonNumber;
-  activeEpisodeNumber = null;
+  activeEpisodeNumber = highlightEp;
 
   seasonSelect.value = String(season.seasonNumber);
   document.querySelectorAll(".season-pill-btn").forEach((btn) => {
@@ -969,8 +1968,9 @@ function selectSeason(seasonNumber) {
   episodesSerialList.innerHTML = season.episodes
     .map((ep) => {
       const epStr = String(ep.number).padStart(2, "0");
+      const isAct = highlightEp === ep.number ? "active" : "";
       return `
-      <div class="episode-row" data-ep="${ep.number}" onclick="selectEpisode(${ep.number})">
+      <div class="episode-row ${isAct}" data-ep="${ep.number}" onclick="selectEpisode(${ep.number})">
         <div class="episode-num-badge">
           <span class="ep-prefix">EP</span>
           <span class="ep-val">${epStr}</span>
@@ -1005,9 +2005,9 @@ function selectEpisode(epNumber) {
 
     if (activeAnime.freeYouTube) {
       playerMode = "episode";
-      switchTrailerBtn.classList.remove("active");
-      switchEpisodeBtn.classList.add("active");
+      updateSourceSwitchButtons("episode");
       loadEpisodeStream(epNumber);
+      recordWatchProgress();
       if (infoModalScroll) infoModalScroll.scrollTo({ top: 0, behavior: "smooth" });
       showToast(`Playing S${activeSeasonNumber} • EP ${String(epNumber).padStart(2, "0")}${epTitle}`);
       return;
@@ -1016,18 +2016,20 @@ function selectEpisode(epNumber) {
 
   vpNowPlayingTag.textContent = `S${activeSeasonNumber} • EP ${String(epNumber).padStart(2, "0")}`;
   updateSubtitleOverlay();
+  recordWatchProgress();
   showToast(`S${activeSeasonNumber} • EP ${String(epNumber).padStart(2, "0")}${epTitle}`);
 }
 
 function closeAnimeInfo() {
+  recordWatchProgress();
   animeInfoModal.classList.remove("open");
   stopProgressLoop();
   togglePlayerSettings(false);
+  resetNativePlayer();
   if (ytPlayer && typeof ytPlayer.stopVideo === "function") {
     ytPlayer.stopVideo();
   }
-  const mount = document.getElementById("ytPlayerMount");
-  if (mount && !ytPlayer) mount.innerHTML = "";
+  if (ytPlayerMount && !ytPlayer) ytPlayerMount.innerHTML = "";
   isPlaying = false;
   updatePlayIcons(false);
   document.body.style.overflow = "auto";
@@ -1040,9 +2042,10 @@ function closeAnimeInfoOnBackdrop(e) {
 }
 
 // ==========================================================================
-// Website Settings & In-Browser Official Auto-Sync Workflow
+// Settings Modal & Official Auto-Sync Workflow
 // ==========================================================================
 function openSettingsModal() {
+  renderSavedLinksManager();
   settingsModal.classList.add("open");
   document.body.style.overflow = "hidden";
 }
@@ -1063,6 +2066,7 @@ function switchSettingsTab(tabName) {
     b.classList.toggle("active", b.dataset.tab === tabName);
   });
   document.getElementById("settingsTabAutomation").classList.toggle("active", tabName === "automation");
+  document.getElementById("settingsTabLibrary").classList.toggle("active", tabName === "library");
   document.getElementById("settingsTabPreferences").classList.toggle("active", tabName === "preferences");
 }
 
@@ -1104,6 +2108,7 @@ async function fetchOfficialAnimeRecord(queryOpts, freeYouTubeMeta = null) {
     query ($search: String, $id: Int) {
       Media(search: $search, id: $id, type: ANIME, sort: POPULARITY_DESC) {
         id
+        format
         title { romaji english }
         coverImage { extraLarge large }
         bannerImage
@@ -1133,62 +2138,64 @@ async function fetchOfficialAnimeRecord(queryOpts, freeYouTubeMeta = null) {
   if (!alRes.ok) throw new Error(`AniList returned HTTP ${alRes.status}`);
   const alJson = await alRes.json();
   const media = alJson?.data?.Media;
-  if (!media) throw new Error("Anime not found on AniList.");
+  if (!media) throw new Error("Title not found on AniList.");
 
   const title = media.title.english || media.title.romaji;
   const durationNum = media.duration || 24;
+  const isMovie = media.format === "MOVIE";
 
-  // Fetch seasons & serial episodes from TVMaze
   let seasons = [];
   const years = new Set();
-  try {
-    const tmShowRes = await fetch(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(title)}&embed=episodes`);
-    if (tmShowRes.ok) {
-      const tmShow = await tmShowRes.json();
-      let tmSeasons = [];
-      try {
-        const sRes = await fetch(`https://api.tvmaze.com/shows/${tmShow.id}/seasons`);
-        if (sRes.ok) tmSeasons = await sRes.json();
-      } catch {}
+  if (!isMovie) {
+    try {
+      const tmShowRes = await fetch(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(title)}&embed=episodes`);
+      if (tmShowRes.ok) {
+        const tmShow = await tmShowRes.json();
+        let tmSeasons = [];
+        try {
+          const sRes = await fetch(`https://api.tvmaze.com/shows/${tmShow.id}/seasons`);
+          if (sRes.ok) tmSeasons = await sRes.json();
+        } catch {}
 
-      const seasonMetaMap = new Map(tmSeasons.map((s) => [s.number, s]));
-      const today = new Date().toISOString().slice(0, 10);
-      const epMap = new Map();
-      (tmShow._embedded?.episodes || []).forEach((ep) => {
-        if (!ep.airdate || ep.airdate > today) return;
-        const sNum = ep.season || 1;
-        if (!epMap.has(sNum)) epMap.set(sNum, []);
-        epMap.get(sNum).push({
-          number: ep.number || epMap.get(sNum).length + 1,
-          title: (ep.name || `Episode ${ep.number}`).trim(),
-          synopsis: stripHtmlClient(ep.summary) || "Official episode synopsis unavailable.",
-          airdate: ep.airdate,
-          runtime: ep.runtime || durationNum
-        });
-      });
-
-      Array.from(epMap.keys())
-        .sort((a, b) => a - b)
-        .forEach((sNum) => {
-          const eps = epMap.get(sNum).sort((a, b) => a.number - b.number);
-          const meta = seasonMetaMap.get(sNum) || {};
-          const sYear = (meta.premiereDate || eps[0].airdate || "").slice(0, 4);
-          if (sYear) years.add(sYear);
-          const rawName = (meta.name || "").trim();
-          const sTitle =
-            rawName && !rawName.toLowerCase().startsWith("season")
-              ? `Season ${sNum}: ${rawName}`
-              : rawName || `Season ${sNum}`;
-          seasons.push({
-            seasonNumber: sNum,
-            title: sTitle,
-            year: sYear,
-            episodeCount: eps.length,
-            episodes: eps
+        const seasonMetaMap = new Map(tmSeasons.map((s) => [s.number, s]));
+        const today = new Date().toISOString().slice(0, 10);
+        const epMap = new Map();
+        (tmShow._embedded?.episodes || []).forEach((ep) => {
+          if (!ep.airdate || ep.airdate > today) return;
+          const sNum = ep.season || 1;
+          if (!epMap.has(sNum)) epMap.set(sNum, []);
+          epMap.get(sNum).push({
+            number: ep.number || epMap.get(sNum).length + 1,
+            title: (ep.name || `Episode ${ep.number}`).trim(),
+            synopsis: stripHtmlClient(ep.summary) || "Official episode synopsis unavailable.",
+            airdate: ep.airdate,
+            runtime: ep.runtime || durationNum
           });
         });
-    }
-  } catch {}
+
+        Array.from(epMap.keys())
+          .sort((a, b) => a - b)
+          .forEach((sNum) => {
+            const eps = epMap.get(sNum).sort((a, b) => a.number - b.number);
+            const meta = seasonMetaMap.get(sNum) || {};
+            const sYear = (meta.premiereDate || eps[0].airdate || "").slice(0, 4);
+            if (sYear) years.add(sYear);
+            const rawName = (meta.name || "").trim();
+            const sTitle =
+              rawName && !rawName.toLowerCase().startsWith("season")
+                ? `Season ${sNum}: ${rawName}`
+                : rawName || `Season ${sNum}`;
+            seasons.push({
+              seasonNumber: sNum,
+              title: sTitle,
+              year: sYear,
+              episodeCount: eps.length,
+              episodes: eps
+            });
+          });
+      }
+    } catch {}
+  }
 
   const firstYear = String(media.seasonYear || (seasons[0]?.year || "2024"));
   if (firstYear) years.add(firstYear);
@@ -1196,14 +2203,14 @@ async function fetchOfficialAnimeRecord(queryOpts, freeYouTubeMeta = null) {
     seasons = [
       {
         seasonNumber: 1,
-        title: "Season 1",
+        title: isMovie ? "Feature Film" : "Season 1",
         year: firstYear,
         episodeCount: 1,
         episodes: [
           {
             number: 1,
-            title: `${title} — Episode 1`,
-            synopsis: stripHtmlClient(media.description).slice(0, 260) || "Official release.",
+            title: isMovie ? title : `${title} — Episode 1`,
+            synopsis: stripHtmlClient(media.description).slice(0, 320) || "Official release.",
             airdate: firstYear,
             runtime: durationNum
           }
@@ -1222,6 +2229,7 @@ async function fetchOfficialAnimeRecord(queryOpts, freeYouTubeMeta = null) {
 
   return {
     id: nextId,
+    mediaType: isMovie ? "movie" : "anime",
     title,
     romajiTitle: media.title.romaji || title,
     category: filterCategories[0],
@@ -1234,7 +2242,7 @@ async function fetchOfficialAnimeRecord(queryOpts, freeYouTubeMeta = null) {
     releaseYear: firstYear,
     years: Array.from(years).sort(),
     rating: media.averageScore ? Math.round((media.averageScore / 10) * 10) / 10 : 8.5,
-    duration: `${durationNum}m / Ep`,
+    duration: isMovie ? `${durationNum}m` : `${durationNum}m / Ep`,
     totalEpisodes: seasons.reduce((acc, s) => acc + s.episodeCount, 0),
     seasonCount: seasons.length,
     image: media.coverImage.extraLarge || media.coverImage.large,
@@ -1342,8 +2350,8 @@ function clearCustomImportedAnime() {
   localStorage.removeItem(STORAGE_KEYS.CUSTOM_ANIME);
   loadCatalog();
   renderGrid();
-  setAutoStatus("Cleared browser-imported anime. Showing base repository catalog.");
-  showToast("Cleared browser-added anime");
+  setAutoStatus("Cleared browser-imported titles. Showing base repository catalog.");
+  showToast("Cleared browser-added titles");
 }
 
 function showToast(msg) {

@@ -91,7 +91,7 @@
           <button class="btn btn-glass" onclick="openAnimeInfo(1)">
             <i class="fa-solid fa-circle-info"></i> Info & Cast
           </button>
-          <button class="btn btn-icon" title="Add to Watchlist" onclick="showToast('Added to your watchlist!')">
+          <button class="btn btn-icon" id="heroBookmarkBtn" title="Add to Watchlist" onclick="toggleWatchlist(1)">
             <i class="fa-regular fa-bookmark"></i>
           </button>
         </div>
@@ -170,7 +170,21 @@
       </div>
     </section>
 
-    <!-- Anime Grid Listing -->
+    <!-- Continue Watching Shelf (Persistent Watch History) -->
+    <section class="continue-section glass-panel" id="continueWatchingSection" style="display: none;">
+      <div class="filters-header">
+        <div class="filters-title">
+          <i class="fa-solid fa-clock-rotate-left"></i>
+          <span>Continue Watching</span>
+        </div>
+        <button type="button" class="btn-link-muted" onclick="clearWatchHistory()">
+          <i class="fa-solid fa-trash-can"></i> Clear History
+        </button>
+      </div>
+      <div class="continue-grid" id="continueWatchingGrid"></div>
+    </section>
+
+    <!-- Discovery & Catalog Listing -->
     <section class="anime-showcase">
       <div class="section-header">
         <h3 class="section-title">
@@ -180,10 +194,67 @@
           <button class="chip active" data-sort="popular">Popular</button>
           <button class="chip" data-sort="rating">Top Rated</button>
           <button class="chip" data-sort="latest">Latest</button>
-          <button class="chip chip-free-yt" id="freeYouTubeFilterChip" title="Show anime with free full episodes playable directly in the site">
+          <button class="chip chip-free-yt" id="freeYouTubeFilterChip" title="Show titles with free full episodes playable directly in the site">
             <i class="fa-brands fa-youtube"></i> Free Streams
           </button>
         </div>
+      </div>
+
+      <!-- Media Type & Personal Library Bar + Live Official API Discovery Toggle -->
+      <div class="media-scope-bar">
+        <div class="media-scope-pills" id="mediaScopePills">
+          <button type="button" class="scope-pill active" data-scope="all" onclick="setMediaScope('all')">
+            <i class="fa-solid fa-border-all"></i> All
+          </button>
+          <button type="button" class="scope-pill" data-scope="anime" onclick="setMediaScope('anime')">
+            <i class="fa-solid fa-dragon"></i> Anime
+          </button>
+          <button type="button" class="scope-pill" data-scope="movie" onclick="setMediaScope('movie')">
+            <i class="fa-solid fa-film"></i> Movies
+          </button>
+          <button type="button" class="scope-pill" data-scope="series" onclick="setMediaScope('series')">
+            <i class="fa-solid fa-tv"></i> Series
+          </button>
+          <button type="button" class="scope-pill" data-scope="watchlist" onclick="setMediaScope('watchlist')">
+            <i class="fa-solid fa-bookmark"></i> Watchlist <span class="scope-count" id="watchlistCountBadge">0</span>
+          </button>
+          <button type="button" class="scope-pill" data-scope="saved" onclick="setMediaScope('saved')">
+            <i class="fa-solid fa-link"></i> Saved Links <span class="scope-count" id="savedLinksCountBadge">0</span>
+          </button>
+        </div>
+        <button type="button" class="btn-discover-toggle" id="toggleDiscoverPanelBtn" onclick="toggleLiveDiscoveryPanel()">
+          <i class="fa-solid fa-compass"></i> Discover Online (AniList / TVMaze / TMDB)
+        </button>
+      </div>
+
+      <!-- Live Official API Discovery Drawer -->
+      <div class="live-discovery-panel glass-panel" id="liveDiscoveryPanel" style="display: none;">
+        <div class="discovery-top-row">
+          <div class="discovery-title">
+            <i class="fa-solid fa-globe"></i>
+            <span>Live Official Catalog Discovery</span>
+          </div>
+          <div class="discovery-presets">
+            <button type="button" class="chip" onclick="quickDiscoverPreset('anime')">Trending Anime</button>
+            <button type="button" class="chip" onclick="quickDiscoverPreset('movie')">Top Anime Movies</button>
+            <button type="button" class="chip" onclick="quickDiscoverPreset('series')">Popular TV Series</button>
+          </div>
+        </div>
+        <div class="discovery-controls-row">
+          <select id="discoverProviderSelect" class="glass-select discover-select">
+            <option value="auto">All Sources (AniList + TVMaze + TMDB)</option>
+            <option value="anilist-anime">AniList — Anime</option>
+            <option value="anilist-movie">AniList — Movies</option>
+            <option value="tvmaze-series">TVMaze — TV Series</option>
+            <option value="tmdb">TMDB — Movies &amp; Series (API Key)</option>
+          </select>
+          <input type="text" id="discoverQueryInput" class="glass-input discover-input" placeholder="Search any Anime, Movie, or TV Series..." />
+          <button type="button" class="btn btn-primary" id="runDiscoverBtn" onclick="runLiveDiscovery()">
+            <i class="fa-solid fa-magnifying-glass"></i> Search Official APIs
+          </button>
+        </div>
+        <div id="discoverStatusBar" class="auto-sync-status" style="display: none;"></div>
+        <div id="discoverResultsGrid" class="discover-results-grid"></div>
       </div>
 
       <div class="anime-grid" id="animeGrid">
@@ -192,8 +263,8 @@
 
       <div id="noResultsMessage" class="no-results glass-card" style="display: none;">
         <i class="fa-solid fa-film-slash no-icon"></i>
-        <h3>No matching anime found</h3>
-        <p>Try adjusting your category, language, release year filters or search query.</p>
+        <h3>No matching titles found</h3>
+        <p>Try adjusting your category, language, release year filters or search Live Official APIs above.</p>
         <button class="btn btn-primary" onclick="resetFilters()">Reset All Filters</button>
       </div>
     </section>
@@ -210,9 +281,14 @@
             <span id="modalSubtitle" class="modal-subtitle">Romaji Title</span>
           </div>
         </div>
-        <button class="modal-close" onclick="closeAnimeInfo()" title="Close Info Panel">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
+        <div class="modal-header-actions">
+          <button class="btn-icon modal-bookmark-btn" id="modalBookmarkBtn" onclick="toggleActiveWatchlist()" title="Add / Remove Watchlist">
+            <i class="fa-regular fa-bookmark"></i>
+          </button>
+          <button class="modal-close" onclick="closeAnimeInfo()" title="Close Info Panel">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
       </div>
 
       <div class="info-modal-scroll" id="infoModalScroll">
@@ -232,6 +308,9 @@
               </button>
               <button type="button" class="source-pill" id="switchEpisodeBtn" onclick="switchPlayerMode('episode')" style="display: none;">
                 <i class="fa-solid fa-circle-play"></i> Watch Free Episode
+              </button>
+              <button type="button" class="source-pill" id="switchCustomBtn" onclick="toggleCustomStreamDrawer()">
+                <i class="fa-solid fa-file-video"></i> Stream / Local / .SRT
               </button>
             </div>
           </div>
@@ -356,10 +435,43 @@
                   <button type="button" class="vp-btn" id="vpTheaterBtn" onclick="toggleTheaterMode()" title="Theater Mode">
                     <i class="fa-solid fa-tv"></i>
                   </button>
+                  <button type="button" class="vp-btn" id="vpPipBtn" onclick="togglePictureInPicture()" title="Picture-in-Picture (Direct/HLS)">
+                    <i class="fa-regular fa-clone"></i>
+                  </button>
                   <button type="button" class="vp-btn" id="vpFullscreenBtn" onclick="togglePlayerFullscreen()" title="Fullscreen (F)">
                     <i class="fa-solid fa-expand"></i>
                   </button>
                 </div>
+              </div>
+            </div>
+
+            <!-- Multi-Format Stream, Local Video File & .SRT/.VTT Subtitle Loader -->
+            <div class="player-media-loader" id="playerMediaLoader" style="display: none;">
+              <div class="pml-grid">
+                <div class="pml-field">
+                  <label for="customSubUrlInput"><i class="fa-solid fa-link"></i> Sub Stream URL (.mp4 / .m3u8 / YouTube)</label>
+                  <input type="text" id="customSubUrlInput" class="glass-input pml-input" placeholder="https://.../stream.m3u8 or .mp4 or YouTube URL" />
+                </div>
+                <div class="pml-field">
+                  <label for="customDubUrlInput"><i class="fa-solid fa-microphone-lines"></i> Optional Dub Stream URL (.mp4 / .m3u8 / YouTube)</label>
+                  <input type="text" id="customDubUrlInput" class="glass-input pml-input" placeholder="Optional Dub track URL" />
+                </div>
+              </div>
+              <div class="pml-actions-row">
+                <button type="button" class="btn btn-primary btn-sm" onclick="playCustomStreamInputs()">
+                  <i class="fa-solid fa-play"></i> Play Stream
+                </button>
+                <label class="btn btn-glass btn-sm pml-file-btn">
+                  <i class="fa-solid fa-folder-open"></i> Local Video (.mp4/.webm/.m3u8)
+                  <input type="file" id="localVideoFileInput" accept="video/*,.mp4,.webm,.ogg,.m3u8,.mkv" hidden />
+                </label>
+                <label class="btn btn-glass btn-sm pml-file-btn">
+                  <i class="fa-solid fa-closed-captioning"></i> Load Subtitles (.srt / .vtt)
+                  <input type="file" id="localSubtitleFileInput" accept=".srt,.vtt,text/vtt" hidden />
+                </label>
+                <button type="button" class="btn btn-glass btn-sm" onclick="saveCurrentLinksOffline()">
+                  <i class="fa-solid fa-floppy-disk"></i> Save Link Offline
+                </button>
               </div>
             </div>
           </div>
@@ -456,6 +568,9 @@
         <button type="button" class="settings-tab-btn active" data-tab="automation" onclick="switchSettingsTab('automation')">
           <i class="fa-solid fa-wand-magic-sparkles"></i> Auto-Add &amp; Sync Workflow
         </button>
+        <button type="button" class="settings-tab-btn" data-tab="library" onclick="switchSettingsTab('library')">
+          <i class="fa-solid fa-bookmark"></i> Saved Links &amp; History
+        </button>
         <button type="button" class="settings-tab-btn" data-tab="preferences" onclick="switchSettingsTab('preferences')">
           <i class="fa-solid fa-sliders"></i> Site &amp; Player Settings
         </button>
@@ -512,9 +627,41 @@
           </div>
         </div>
 
+        <!-- Saved Links & History Tab -->
+        <div id="settingsTabLibrary" class="settings-tab-panel">
+          <div class="auto-card">
+            <div class="auto-card-header">
+              <h4><i class="fa-solid fa-link"></i> Saved Offline Stream Links</h4>
+              <span class="badge quality">Stored Locally in Browser</span>
+            </div>
+            <p class="auto-desc">
+              Save direct <code>.mp4</code>, <code>.m3u8</code> (HLS), YouTube, or Sub/Dub links for any title so they remain ready to play offline or across reloads.
+            </p>
+            <div id="savedLinksManagerList" class="saved-links-list"></div>
+            <div class="auto-actions-row">
+              <button type="button" class="btn btn-glass" onclick="exportSavedLinksJson()">
+                <i class="fa-solid fa-file-export"></i> Export Saved Links (.json)
+              </button>
+              <button type="button" class="btn btn-reset-inline" onclick="clearWatchHistory()">
+                <i class="fa-solid fa-clock-rotate-left"></i> Clear Watch History
+              </button>
+              <button type="button" class="btn btn-reset-inline" onclick="clearWatchlist()">
+                <i class="fa-solid fa-bookmark"></i> Clear Watchlist
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Preferences Tab -->
         <div id="settingsTabPreferences" class="settings-tab-panel">
           <div class="pref-list">
+            <div class="pref-item">
+              <div>
+                <h5>TMDB API Key (Optional)</h5>
+                <p>Enables live TMDB Movies &amp; TV Series search in Discover Online.</p>
+              </div>
+              <input type="password" id="prefTmdbKey" class="glass-input tmdb-key-input" placeholder="Optional TMDB v3 API Key" />
+            </div>
             <div class="pref-item">
               <div>
                 <h5>Ambient Fluid Background Graphics</h5>
@@ -596,6 +743,7 @@
     </div>
   </footer>
 
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="anime-data.js"></script>
   <script src="script.js"></script>
