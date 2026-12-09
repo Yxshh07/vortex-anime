@@ -187,9 +187,14 @@
     <!-- Discovery & Catalog Listing -->
     <section class="anime-showcase">
       <div class="section-header">
-        <h3 class="section-title">
-          <span class="dot-indicator"></span> Browse Releases
-        </h3>
+        <div class="section-title-group">
+          <h3 class="section-title">
+            <span class="dot-indicator"></span> Browse Releases
+          </h3>
+          <span id="bgSyncIndicator" class="bg-sync-pill" style="display: none;">
+            <i class="fa-solid fa-rotate fa-spin"></i> Auto-discovering...
+          </span>
+        </div>
         <div class="view-toggles">
           <button class="chip active" data-sort="popular">Popular</button>
           <button class="chip" data-sort="rating">Top Rated</button>
@@ -727,6 +732,13 @@
         <!-- Preferences Tab -->
         <div id="settingsTabPreferences" class="settings-tab-panel">
           <div class="pref-list">
+            <div class="pref-item">
+              <div>
+                <h5>Auto-Discover Official Catalog on Open</h5>
+                <p>Automatically fetch &amp; permanently save Anime, Movies &amp; Series from AniList, TVMaze, Stremio &amp; YouTube in the background when the site loads.</p>
+              </div>
+              <input type="checkbox" id="prefAutoDiscoverOnOpen" checked />
+            </div>
             <div class="pref-item">
               <div>
                 <h5>TMDB API Key (Optional)</h5>
