@@ -1,0 +1,538 @@
+// ==========================================================================
+// VortexAnime Extensions & Addons Engine
+// Unified adapter modeled on:
+//   1. Stremio Addon Protocol (manifest.json, /catalog, /meta, /stream/{type}/{id}.json)
+//   2. CloudStream Provider & Repo Architecture (repo.json -> plugins.json -> ExtractorLink)
+// ==========================================================================
+
+const EXTENSIONS_STORAGE_KEY = "vortex_extensions_v1";
+const EXTERNAL_IDS_CACHE_KEY = "vortex_external_ids_cache_v1";
+
+// Sample CloudStream-Web Extension Template (for reference & quick testing)
+const SAMPLE_CLOUDSTREAM_WEB_EXTENSION = {
+  id: "vortex.public.sample",
+  name: "Public Sample Streams (CloudStream Web Format)",
+  version: "1.0.0",
+  author: "VortexAnime",
+  kind: "cloudstream-web",
+  supportedTypes: ["anime", "movie", "series"],
+  description: "Example CloudStream-style ExtractorLink provider mapping episodes to direct .mp4 / .m3u8 streams.",
+  streamsByTitle: {
+    "solo leveling": {
+      "1:1": [
+        {
+          source: "Blender Open Demo",
+          name: "1080p MP4 Demo Stream",
+          url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+          quality: "1080p",
+          isM3u8: false
+        }
+      ]
+    }
+  }
+};
+
+window.VortexExtensions = (() => {
+  function readJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function writeJson(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+  }
+
+  function getInstalled() {
+    return readJson(EXTENSIONS_STORAGE_KEY, []);
+  }
+
+  function saveInstalled(list) {
+    writeJson(EXTENSIONS_STORAGE_KEY, list);
+  }
+
+  function getExternalIdsCache() {
+    return readJson(EXTERNAL_IDS_CACHE_KEY, {});
+  }
+
+  function setExternalIdsCache(cache) {
+    writeJson(EXTERNAL_IDS_CACHE_KEY, cache);
+  }
+
+  function normalizeStremioBaseUrl(rawUrl) {
+    let url = (rawUrl || "").trim();
+    if (url.startsWith("stremio://")) {
+      url = "https://" + url.slice("stremio://".length);
+    }
+    return url.replace(/\/manifest\.json(\?.*)?$/i, "").replace(/\/+$/, "");
+  }
+
+  // Install a Stremio Addon via its manifest.json URL
+  async function installStremioAddon(rawUrl) {
+    const baseUrl = normalizeStremioBaseUrl(rawUrl);
+    if (!baseUrl) throw new Error("Enter a valid Stremio manifest.json URL.");
+    const manifestUrl = `${baseUrl}/manifest.json`;
+
+    const res = await fetch(manifestUrl);
+    if (!res.ok) throw new Error(`Failed to fetch manifest.json (HTTP ${res.status})`);
+    const manifest = await res.json();
+    if (!manifest.id || !manifest.name) {
+      throw new Error("Invalid Stremio manifest: missing 'id' or 'name'.");
+    }
+
+    const resourceNames = (manifest.resources || []).map((r) => (typeof r === "string" ? r : r.name));
+    const entry = {
+      uid: `stremio:${manifest.id}`,
+      kind: "stremio",
+      enabled: true,
+      id: manifest.id,
+      name: manifest.name,
+      version: manifest.version || "1.0.0",
+      description: manifest.description || "Stremio HTTP Addon",
+      logo: manifest.logo || "",
+      baseUrl,
+      manifestUrl,
+      resources: resourceNames,
+      types: manifest.types || ["movie", "series"],
+      idPrefixes: manifest.idPrefixes || [],
+      catalogs: manifest.catalogs || []
+    };
+
+    const list = getInstalled().filter((x) => x.uid !== entry.uid);
+    list.push(entry);
+    saveInstalled(list);
+    return entry;
+  }
+
+  // Install a CloudStream Repository (repo.json / plugins.json) or CloudStream-Web JSON Extension
+  async function installCloudStreamExtension(rawUrlOrJson) {
+    const trimmed = (rawUrlOrJson || "").trim();
+    if (!trimmed) throw new Error("Enter a CloudStream repo.json / plugins.json URL or paste Extension JSON.");
+
+    let data;
+    let sourceUrl = "";
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      data = JSON.parse(trimmed);
+    } else {
+      sourceUrl = trimmed;
+      const res = await fetch(trimmed);
+      if (!res.ok) throw new Error(`Failed to fetch CloudStream JSON (HTTP ${res.status})`);
+      data = await res.json();
+    }
+
+    // Case A: Vortex / CloudStream-Web JSON Extension (executable directly in browser)
+    if (!Array.isArray(data) && (data.kind === "cloudstream-web" || data.streamsByTitle || data.streamEndpointTemplate)) {
+      const extId = data.id || `csweb.${(data.name || "provider").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+      const entry = {
+        uid: `csweb:${extId}`,
+        kind: "cloudstream-web",
+        enabled: true,
+        id: extId,
+        name: data.name || "CloudStream Web Provider",
+        version: String(data.version || "1.0.0"),
+        description: data.description || "Web-compatible ExtractorLink extension",
+        author: data.author || "Community",
+        supportedTypes: data.supportedTypes || ["anime", "movie", "series"],
+        streamEndpointTemplate: data.streamEndpointTemplate || "",
+        streamsByTitle: data.streamsByTitle || {},
+        sourceUrl
+      };
+      const list = getInstalled().filter((x) => x.uid !== entry.uid);
+      list.push(entry);
+      saveInstalled(list);
+      return { installed: [entry], note: "Installed executable CloudStream-Web extension." };
+    }
+
+    // Case B: CloudStream repo.json ({ name, pluginLists: [...] })
+    let pluginListEntries = [];
+    let repoName = "CloudStream Repository";
+    if (!Array.isArray(data) && Array.isArray(data.pluginLists)) {
+      repoName = data.name || repoName;
+      for (const plUrl of data.pluginLists) {
+        try {
+          const plRes = await fetch(plUrl);
+          if (plRes.ok) {
+            const plJson = await plRes.json();
+            if (Array.isArray(plJson)) pluginListEntries.push(...plJson);
+          }
+        } catch {}
+      }
+    } else if (Array.isArray(data)) {
+      pluginListEntries = data;
+    } else {
+      throw new Error("Unrecognized CloudStream repo.json or plugins.json structure.");
+    }
+
+    const repoUid = `csrepo:${(sourceUrl || repoName).toLowerCase()}`;
+    const webCapableCount = pluginListEntries.filter((p) => p.manifestUrl || p.streamEndpointTemplate).length;
+    const entry = {
+      uid: repoUid,
+      kind: "cloudstream-repo",
+      enabled: true,
+      id: repoUid,
+      name: repoName,
+      version: String(data.manifestVersion || 1),
+      description: data.description || `CloudStream repository with ${pluginListEntries.length} plugins`,
+      sourceUrl,
+      plugins: pluginListEntries.map((p) => ({
+        name: p.name || p.internalName || "Plugin",
+        description: p.description || "",
+        version: p.version || 1,
+        lang: p.lang || "en",
+        iconUrl: p.iconUrl || "",
+        url: p.url || "",
+        manifestUrl: p.manifestUrl || "",
+        streamEndpointTemplate: p.streamEndpointTemplate || "",
+        isAndroidCs3: Boolean(p.url && p.url.toLowerCase().endsWith(".cs3"))
+      }))
+    };
+
+    const list = getInstalled().filter((x) => x.uid !== entry.uid);
+    list.push(entry);
+    saveInstalled(list);
+
+    return {
+      installed: [entry],
+      note:
+        webCapableCount > 0
+          ? `Indexed ${pluginListEntries.length} CloudStream plugins (${webCapableCount} web-playable).`
+          : `Indexed ${pluginListEntries.length} CloudStream plugins. Note: compiled .cs3 plugins require Android CloudStream; attach web-JSON or Stremio addons for direct browser playback.`
+    };
+  }
+
+  function installSampleCloudStreamExtension() {
+    return installCloudStreamExtension(JSON.stringify(SAMPLE_CLOUDSTREAM_WEB_EXTENSION));
+  }
+
+  function toggleExtensionEnabled(uid) {
+    const list = getInstalled().map((ext) => (ext.uid === uid ? { ...ext, enabled: !ext.enabled } : ext));
+    saveInstalled(list);
+    return list;
+  }
+
+  function removeExtension(uid) {
+    const list = getInstalled().filter((ext) => ext.uid !== uid);
+    saveInstalled(list);
+    return list;
+  }
+
+  // Resolve IMDb (tt...) / Kitsu / AniList IDs so Stremio idPrefixes match cleanly
+  async function resolveExternalIds(item, signal) {
+    const cacheKey = item.title.toLowerCase();
+    const cache = getExternalIdsCache();
+    const cached = cache[cacheKey] || {};
+
+    const result = {
+      imdbId: item.imdbId || cached.imdbId || "",
+      kitsuId: item.kitsuId || cached.kitsuId || "",
+      anilistId: item.anilistId || cached.anilistId || "",
+      tvmazeId: item.tvmazeId || cached.tvmazeId || ""
+    };
+
+    // 1. Try TVMaze externals.imdb if missing
+    if (!result.imdbId && item.mediaType !== "movie") {
+      try {
+        const res = await fetch(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(item.title)}`, { signal });
+        if (res.ok) {
+          const show = await res.json();
+          if (show?.externals?.imdb) result.imdbId = show.externals.imdb;
+          if (show?.id) result.tvmazeId = String(show.id);
+        }
+      } catch {}
+    }
+
+    // 2. Try Stremio Cinemeta search if IMDb still missing (works for both Movies & Series)
+    if (!result.imdbId) {
+      const cType = item.mediaType === "movie" ? "movie" : "series";
+      try {
+        const res = await fetch(
+          `https://v3-cinemeta.strem.io/catalog/${cType}/top/search=${encodeURIComponent(item.title)}.json`,
+          { signal }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const first = data?.metas?.[0];
+          if (first?.id && first.id.startsWith("tt")) {
+            result.imdbId = first.id;
+          }
+        }
+      } catch {}
+    }
+
+    // 3. Resolve Kitsu ID for anime-focused Stremio addons (kitsu:ID)
+    if (!result.kitsuId && (item.mediaType || "anime") === "anime") {
+      try {
+        const res = await fetch(
+          `https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(item.title)}&page[limit]=1`,
+          { headers: { Accept: "application/vnd.api+json" }, signal }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const first = data?.data?.[0];
+          if (first?.id) result.kitsuId = String(first.id);
+        }
+      } catch {}
+    }
+
+    cache[cacheKey] = result;
+    setExternalIdsCache(cache);
+    return result;
+  }
+
+  function classifyStreamUrl(streamObj) {
+    const rawUrl = (streamObj.url || "").trim();
+    const ytId = (streamObj.ytId || "").trim();
+    const lowerUrl = rawUrl.toLowerCase();
+    const hints = streamObj.behaviorHints || {};
+
+    if (ytId) {
+      return {
+        isYouTube: true,
+        isM3u8: false,
+        playableInBrowser: true,
+        formatLabel: "YouTube"
+      };
+    }
+    if (streamObj.infoHash && !rawUrl) {
+      return {
+        isYouTube: false,
+        isM3u8: false,
+        playableInBrowser: false,
+        notWebReadyReason: "Torrent infoHash requires a local torrent bridge",
+        formatLabel: "Torrent"
+      };
+    }
+    if (rawUrl && (rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))) {
+      if (lowerUrl.includes("youtube.com") || lowerUrl.includes("youtu.be")) {
+        return { isYouTube: true, isM3u8: false, playableInBrowser: true, formatLabel: "YouTube" };
+      }
+      const isM3u8 = Boolean(streamObj.isM3u8) || lowerUrl.includes(".m3u8");
+      const isNotWebReady = Boolean(hints.notWebReady);
+      return {
+        isYouTube: false,
+        isM3u8,
+        playableInBrowser: !isNotWebReady,
+        notWebReadyReason: isNotWebReady ? "Stream marked notWebReady by addon" : "",
+        formatLabel: isM3u8 ? "HLS .m3u8" : "MP4 / Direct"
+      };
+    }
+    return {
+      isYouTube: false,
+      isM3u8: false,
+      playableInBrowser: false,
+      notWebReadyReason: streamObj.externalUrl ? "External link only" : "No playable URL",
+      formatLabel: streamObj.externalUrl ? "External" : "Unsupported"
+    };
+  }
+
+  function buildStremioCandidateIds(item, ids, seasonNumber, episodeNumber, addon) {
+    const isMovie = item.mediaType === "movie";
+    const prefixes = addon.idPrefixes || [];
+    const allowsPrefix = (p) => !prefixes.length || prefixes.some((pref) => p.startsWith(pref));
+    const candidates = [];
+
+    if (ids.imdbId && allowsPrefix("tt")) {
+      candidates.push({
+        stremioType: isMovie ? "movie" : "series",
+        videoId: isMovie ? ids.imdbId : `${ids.imdbId}:${seasonNumber}:${episodeNumber}`
+      });
+    }
+    if (ids.kitsuId && allowsPrefix("kitsu:")) {
+      candidates.push({
+        stremioType: isMovie ? "movie" : "series",
+        videoId: isMovie ? `kitsu:${ids.kitsuId}` : `kitsu:${ids.kitsuId}:${episodeNumber}`
+      });
+    }
+    if (ids.anilistId && allowsPrefix("anilist:")) {
+      candidates.push({
+        stremioType: isMovie ? "movie" : "series",
+        videoId: isMovie ? `anilist:${ids.anilistId}` : `anilist:${ids.anilistId}:${seasonNumber}:${episodeNumber}`
+      });
+    }
+    return candidates;
+  }
+
+  // Core Unified Stream Resolver (Stremio Addons + CloudStream Web Extensions + Built-in + Saved Links)
+  async function resolveStreamsForEpisode(item, seasonNumber, episodeNumber, savedLinksMap, signal) {
+    const streams = [];
+    const titleKey = item.title.toLowerCase();
+
+    // 1. Built-in Official Free YouTube Stream (Muse Asia / Official)
+    if (item.freeYouTube) {
+      streams.push({
+        uid: `builtin:yt:${item.id}:${seasonNumber}:${episodeNumber}`,
+        provider: item.freeYouTube.provider || "Official YouTube",
+        title: `Free Official Stream (S${seasonNumber} • EP ${String(episodeNumber).padStart(2, "0")})`,
+        quality: "1080p",
+        formatLabel: "YouTube Free",
+        isYouTube: true,
+        isM3u8: false,
+        playableInBrowser: true,
+        playlistSub: item.freeYouTube.playlistSub || "",
+        playlistDub: item.freeYouTube.playlistDub || "",
+        ytId: item.freeYouTube.videoId || ""
+      });
+    }
+
+    // 2. User Offline Saved Links
+    const saved = savedLinksMap?.[titleKey];
+    if (saved?.subUrl) {
+      const cls = classifyStreamUrl({ url: saved.subUrl });
+      streams.push({
+        uid: `saved:sub:${item.id}`,
+        provider: "Saved Link (Sub)",
+        title: `Saved Sub Stream`,
+        url: saved.subUrl,
+        quality: "Saved",
+        ...cls
+      });
+    }
+    if (saved?.dubUrl) {
+      const cls = classifyStreamUrl({ url: saved.dubUrl });
+      streams.push({
+        uid: `saved:dub:${item.id}`,
+        provider: "Saved Link (Dub)",
+        title: `Saved Dub Stream`,
+        url: saved.dubUrl,
+        quality: "Saved",
+        ...cls
+      });
+    }
+
+    const installed = getInstalled().filter((ext) => ext.enabled);
+    if (!installed.length) return streams;
+
+    // 3. Query CloudStream-Web Extensions (local ExtractorLink maps or endpoint templates)
+    const slug = titleKey.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const ids = await resolveExternalIds(item, signal);
+
+    for (const ext of installed.filter((e) => e.kind === "cloudstream-web")) {
+      const epKey = `${seasonNumber}:${episodeNumber}`;
+      const matchedMap = ext.streamsByTitle?.[titleKey] || ext.streamsByTitle?.[slug];
+      const epList = matchedMap?.[epKey] || matchedMap?.[String(episodeNumber)] || [];
+      epList.forEach((lnk, idx) => {
+        const cls = classifyStreamUrl(lnk);
+        streams.push({
+          uid: `${ext.uid}:${epKey}:${idx}`,
+          provider: `${ext.name}`,
+          title: lnk.name || lnk.source || `Stream ${idx + 1}`,
+          url: lnk.url || "",
+          ytId: lnk.ytId || "",
+          referer: lnk.referer || "",
+          quality: lnk.quality || "HD",
+          subtitles: lnk.subtitles || [],
+          ...cls
+        });
+      });
+
+      if (ext.streamEndpointTemplate) {
+        try {
+          const epUrl = ext.streamEndpointTemplate
+            .replace(/\{title\}/g, encodeURIComponent(item.title))
+            .replace(/\{slug\}/g, encodeURIComponent(slug))
+            .replace(/\{imdbId\}/g, encodeURIComponent(ids.imdbId || ""))
+            .replace(/\{kitsuId\}/g, encodeURIComponent(ids.kitsuId || ""))
+            .replace(/\{season\}/g, String(seasonNumber))
+            .replace(/\{episode\}/g, String(episodeNumber));
+          const res = await fetch(epUrl, { signal });
+          if (res.ok) {
+            const data = await res.json();
+            (data.streams || data.links || []).forEach((lnk, idx) => {
+              const cls = classifyStreamUrl(lnk);
+              streams.push({
+                uid: `${ext.uid}:tpl:${idx}`,
+                provider: ext.name,
+                title: lnk.name || lnk.title || lnk.source || `Link ${idx + 1}`,
+                url: lnk.url || "",
+                ytId: lnk.ytId || "",
+                quality: lnk.quality || "HD",
+                subtitles: lnk.subtitles || [],
+                ...cls
+              });
+            });
+          }
+        } catch {}
+      }
+    }
+
+    // 4. Query Installed Stremio Addons (/stream/{type}/{id}.json)
+    const stremioAddons = installed.filter((e) => e.kind === "stremio" && e.resources.includes("stream"));
+    await Promise.all(
+      stremioAddons.map(async (addon) => {
+        const candidates = buildStremioCandidateIds(item, ids, seasonNumber, episodeNumber, addon);
+        for (const cand of candidates) {
+          if (addon.types.length && !addon.types.includes(cand.stremioType)) continue;
+          const endpoint = `${addon.baseUrl}/stream/${cand.stremioType}/${encodeURIComponent(cand.videoId)}.json`;
+          try {
+            const res = await fetch(endpoint, { signal });
+            if (!res.ok) continue;
+            const data = await res.json();
+            (data.streams || []).forEach((s, idx) => {
+              const cls = classifyStreamUrl(s);
+              streams.push({
+                uid: `${addon.uid}:${cand.videoId}:${idx}`,
+                provider: addon.name,
+                title: s.title || s.name || s.description || `Stream ${idx + 1}`,
+                url: s.url || "",
+                ytId: s.ytId || "",
+                externalUrl: s.externalUrl || "",
+                quality: s.name || "Addon",
+                subtitles: s.subtitles || [],
+                ...cls
+              });
+            });
+            if ((data.streams || []).length > 0) break;
+          } catch {}
+        }
+      })
+    );
+
+    return streams;
+  }
+
+  // Query installed Stremio catalog addons for Discover Online integration
+  async function searchStremioCatalogs(searchText) {
+    const addons = getInstalled().filter((e) => e.enabled && e.kind === "stremio" && e.resources.includes("catalog"));
+    const results = [];
+    for (const addon of addons) {
+      for (const cat of (addon.catalogs || []).slice(0, 2)) {
+        const baseCat = `${addon.baseUrl}/catalog/${cat.type}/${cat.id}`;
+        const url = searchText ? `${baseCat}/search=${encodeURIComponent(searchText)}.json` : `${baseCat}.json`;
+        try {
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          const data = await res.json();
+          (data.metas || []).slice(0, 6).forEach((m) => {
+            if (!m.poster) return;
+            results.push({
+              provider: "stremio-meta",
+              stremioAddon: addon,
+              stremioMeta: m,
+              mediaType: m.type === "movie" ? "movie" : "series",
+              sourceLabel: `${addon.name}`,
+              title: m.name,
+              image: m.poster,
+              year: String(m.releaseInfo || m.year || "—").slice(0, 4),
+              rating: m.imdbRating || 8.0
+            });
+          });
+        } catch {}
+      }
+    }
+    return results;
+  }
+
+  return {
+    getInstalled,
+    installStremioAddon,
+    installCloudStreamExtension,
+    installSampleCloudStreamExtension,
+    toggleExtensionEnabled,
+    removeExtension,
+    resolveStreamsForEpisode,
+    searchStremioCatalogs
+  };
+})();

@@ -73,6 +73,13 @@ let activeEngine = "youtube"; // youtube | native
 let ytPlayer = null;
 let ytApiReady = false;
 let ytPendingLoad = null;
+
+// Race-safe Addon/Extension Stream Resolver State
+let activeStreamRequestId = 0;
+let activeStreamAbortController = null;
+let currentResolvedStreams = [];
+let activeStreamIndex = -1;
+let failedStreamUids = new Set();
 let hlsInstance = null;
 let currentLocalVideoBlobUrl = null;
 let currentSubtitleBlobUrl = null;
@@ -164,6 +171,9 @@ const psQualitySelect = document.getElementById("psQualitySelect");
 const psAudioSelect = document.getElementById("psAudioSelect");
 const psAutoNextToggle = document.getElementById("psAutoNextToggle");
 const psGlowToggle = document.getElementById("psGlowToggle");
+const addonStreamsBar = document.getElementById("addonStreamsBar");
+const addonStreamsLabel = document.getElementById("addonStreamsLabel");
+const addonStreamsList = document.getElementById("addonStreamsList");
 
 // Settings Modal Elements
 const websiteSettingsBtn = document.getElementById("websiteSettingsBtn");
@@ -172,6 +182,10 @@ const autoAnimeTitleInput = document.getElementById("autoAnimeTitleInput");
 const autoYoutubeUrlInput = document.getElementById("autoYoutubeUrlInput");
 const autoSyncStatus = document.getElementById("autoSyncStatus");
 const savedLinksManagerList = document.getElementById("savedLinksManagerList");
+const stremioManifestInput = document.getElementById("stremioManifestInput");
+const cloudstreamRepoInput = document.getElementById("cloudstreamRepoInput");
+const extensionStatusBanner = document.getElementById("extensionStatusBanner");
+const installedExtensionsList = document.getElementById("installedExtensionsList");
 const prefTmdbKey = document.getElementById("prefTmdbKey");
 const prefFluidGlow = document.getElementById("prefFluidGlow");
 const prefTransparency = document.getElementById("prefTransparency");
@@ -605,6 +619,12 @@ function setupNativeVideoListeners() {
     historySaveCounter++;
     if (historySaveCounter % 12 === 0) recordWatchProgress();
   });
+
+  nativeVideoPlayer.addEventListener("error", () => {
+    if (activeEngine !== "native") return;
+    if (!nativeVideoPlayer.getAttribute("src")) return;
+    handlePlaybackFailure("Direct video stream failed to load.");
+  });
 }
 
 // ==========================================================================
@@ -1033,9 +1053,16 @@ async function runLiveDiscovery(presetType = null) {
       items.push(...tvItems);
     }
 
+    if (provider === "stremio" || provider === "auto") {
+      if (window.VortexExtensions) {
+        const stItems = await window.VortexExtensions.searchStremioCatalogs(queryText);
+        items.push(...stItems);
+      }
+    }
+
     if (provider === "tmdb" || (provider === "auto" && sitePrefs.tmdbKey)) {
       if (!sitePrefs.tmdbKey) {
-        setDiscoverStatus("To query TMDB directly, add your optional TMDB v3 API Key in <strong>Settings → Site &amp; Player Settings</strong>.");
+        setDiscoverStatus("To query TMDB directly, add your optional TMDB v3 API Key in <strong>Settings → Site &amp; Player</strong>.");
         return;
       }
       const tmdbItems = await searchTMDBDiscovery(queryText || "Inception");
@@ -1172,6 +1199,8 @@ async function openDiscoveredItem(idx, saveOnly = false) {
       record.mediaType = d.mediaType;
     } else if (d.provider === "tvmaze") {
       record = await fetchTVMazeFullRecord(d.tvmazeShow);
+    } else if (d.provider === "stremio-meta") {
+      record = await fetchStremioMetaRecord(d.stremioAddon, d.stremioMeta);
     } else {
       record = await fetchTMDBFullRecord(d.tmdbItem);
     }
@@ -1188,6 +1217,103 @@ async function openDiscoveredItem(idx, saveOnly = false) {
   } catch (err) {
     setDiscoverStatus(`Failed to load details: ${escapeHtml(err.message)}`);
   }
+}
+
+async function fetchStremioMetaRecord(addon, metaSummary) {
+  let meta = metaSummary;
+  try {
+    const res = await fetch(`${addon.baseUrl}/meta/${metaSummary.type}/${encodeURIComponent(metaSummary.id)}.json`);
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.meta) meta = json.meta;
+    }
+  } catch {}
+
+  const isMovie = meta.type === "movie";
+  const year = String(meta.releaseInfo || meta.year || "2024").slice(0, 4);
+  const videos = Array.isArray(meta.videos) ? meta.videos : [];
+  const epMap = new Map();
+
+  videos.forEach((v) => {
+    const sNum = Number(v.season || 1);
+    if (sNum <= 0) return;
+    if (!epMap.has(sNum)) epMap.set(sNum, []);
+    epMap.get(sNum).push({
+      number: Number(v.episode || v.number || epMap.get(sNum).length + 1),
+      title: v.title || v.name || `Episode ${v.episode || v.number || 1}`,
+      synopsis: v.overview || v.description || meta.description || "Official episode synopsis unavailable.",
+      airdate: (v.released || "").slice(0, 10) || year,
+      runtime: parseInt(meta.runtime, 10) || (isMovie ? 110 : 45)
+    });
+  });
+
+  const seasons = Array.from(epMap.keys())
+    .sort((a, b) => a - b)
+    .map((sNum) => {
+      const eps = epMap.get(sNum).sort((a, b) => a.number - b.number);
+      return {
+        seasonNumber: sNum,
+        title: `Season ${sNum}`,
+        year,
+        episodeCount: eps.length,
+        episodes: eps
+      };
+    });
+
+  if (!seasons.length) {
+    seasons.push({
+      seasonNumber: 1,
+      title: isMovie ? "Feature Film" : "Season 1",
+      year,
+      episodeCount: 1,
+      episodes: [
+        {
+          number: 1,
+          title: meta.name,
+          synopsis: meta.description || "Play via installed Stremio / CloudStream addons.",
+          airdate: year,
+          runtime: parseInt(meta.runtime, 10) || (isMovie ? 110 : 45)
+        }
+      ]
+    });
+  }
+
+  const genres = Array.isArray(meta.genres) && meta.genres.length ? meta.genres : ["Action"];
+  const ytTrailer = meta.trailers?.[0]?.source || "";
+  const nextId = Math.max(0, ...CATALOG.map((c) => c.id || 0)) + 1;
+
+  return {
+    id: nextId,
+    mediaType: isMovie ? "movie" : "series",
+    imdbId: meta.id?.startsWith("tt") ? meta.id : "",
+    title: meta.name,
+    romajiTitle: addon.name,
+    category: genres[0],
+    filterCategories: genres,
+    genres,
+    studio: addon.name,
+    language: "English (Dub)",
+    languages: ["English (Dub)"],
+    year,
+    releaseYear: year,
+    years: [year],
+    rating: parseFloat(meta.imdbRating) || 8.0,
+    duration: meta.runtime || (isMovie ? "110m" : "45m / Ep"),
+    totalEpisodes: seasons.reduce((a, s) => a + s.episodeCount, 0),
+    seasonCount: seasons.length,
+    image: meta.poster || "",
+    banner: meta.background || meta.poster || "",
+    trailerId: ytTrailer,
+    embedUrl: ytTrailer ? `https://www.youtube.com/embed/${ytTrailer}?rel=0` : "",
+    description: meta.description || "",
+    cast: (meta.cast || []).slice(0, 8).map((cName) => ({
+      character: cName,
+      role: "Cast",
+      image: "",
+      voiceActor: cName
+    })),
+    seasons
+  };
 }
 
 async function fetchTVMazeFullRecord(show) {
@@ -1380,14 +1506,18 @@ function openAnimeInfo(animeId, resumeHistoryItem = null) {
   customSubUrlInput.value = saved?.subUrl || "";
   customDubUrlInput.value = saved?.dubUrl || "";
   playerMediaLoader.style.display = "none";
+  currentResolvedStreams = [];
+  activeStreamIndex = -1;
+  failedStreamUids = new Set();
+  if (addonStreamsBar) addonStreamsBar.style.display = "none";
 
   // 1. Setup Player Mode
   const hasFree = Boolean(anime.freeYouTube);
   switchEpisodeBtn.style.display = hasFree ? "inline-flex" : "none";
   playerFreeBadge.style.display = hasFree ? "inline-flex" : "none";
 
-  if (resumeHistoryItem && resumeHistoryItem.mode === "episode" && hasFree) {
-    switchPlayerMode("episode", resumeHistoryItem.currentTime);
+  if (resumeHistoryItem && resumeHistoryItem.mode === "episode") {
+    resolveAndPlayEpisodeStreams(anime, activeSeasonNumber, activeEpisodeNumber || 1, resumeHistoryItem.currentTime);
   } else if (resumeHistoryItem && resumeHistoryItem.mode === "custom" && (saved?.subUrl || saved?.dubUrl)) {
     toggleCustomStreamDrawer(true);
     playStreamUrl(saved.subUrl || saved.dubUrl, "Saved Stream", resumeHistoryItem.currentTime);
@@ -1617,7 +1747,7 @@ function loadNativeVideoStream(srcUrl, isHls = false, resumeTime = 0) {
       applyResumeAndPlay();
     });
     hlsInstance.on(Hls.Events.ERROR, (_ev, data) => {
-      if (data.fatal) showToast(`HLS stream error: ${data.details}`);
+      if (data.fatal) handlePlaybackFailure(`HLS error: ${data.details}`);
     });
   } else {
     nativeVideoPlayer.src = srcUrl;
@@ -1738,7 +1868,12 @@ function loadYouTubeIntoPlayer(config) {
           }
           startProgressLoop();
         },
-        onStateChange: handleYTStateChange
+        onStateChange: handleYTStateChange,
+        onError: () => {
+          if (playerMode === "episode" && currentResolvedStreams.length > 1) {
+            handlePlaybackFailure("YouTube stream unavailable or region-restricted.");
+          }
+        }
       }
     };
     if (config.type === "video") initOpts.videoId = config.videoId;
@@ -1991,36 +2126,206 @@ function selectSeason(seasonNumber, highlightEp = null) {
     .join("");
 }
 
+// ==========================================================================
+// Core Episode Stream Playback via Stremio Addons, CloudStream Extensions,
+// Free Official YouTube & Saved Links (Race-Safe & Non-Repeating Error Logic)
+// ==========================================================================
 function selectEpisode(epNumber) {
   activeEpisodeNumber = epNumber;
   document.querySelectorAll(".episode-row").forEach((row) => {
     row.classList.toggle("active", Number(row.dataset.ep) === epNumber);
   });
 
-  let epTitle = "";
-  if (activeAnime) {
-    const season = activeAnime.seasons.find((s) => s.seasonNumber === activeSeasonNumber);
-    const ep = season && season.episodes.find((item) => item.number === epNumber);
-    if (ep) epTitle = `: ${ep.title}`;
+  if (!activeAnime) return;
+  resolveAndPlayEpisodeStreams(activeAnime, activeSeasonNumber, epNumber, 0);
+}
 
-    if (activeAnime.freeYouTube) {
-      playerMode = "episode";
-      updateSourceSwitchButtons("episode");
-      loadEpisodeStream(epNumber);
-      recordWatchProgress();
-      if (infoModalScroll) infoModalScroll.scrollTo({ top: 0, behavior: "smooth" });
-      showToast(`Playing S${activeSeasonNumber} • EP ${String(epNumber).padStart(2, "0")}${epTitle}`);
-      return;
-    }
+async function resolveAndPlayEpisodeStreams(anime, seasonNumber, epNumber, resumeTime = 0) {
+  // 1. Cancel any older in-flight stream request so rapid episode switches never collide
+  if (activeStreamAbortController) {
+    activeStreamAbortController.abort();
+  }
+  activeStreamAbortController = new AbortController();
+  const requestId = ++activeStreamRequestId;
+
+  // 2. Cleanly reset failed-stream set and UI state for the newly chosen episode
+  failedStreamUids = new Set();
+  currentResolvedStreams = [];
+  activeStreamIndex = -1;
+
+  const season = anime.seasons.find((s) => s.seasonNumber === seasonNumber);
+  const ep = season && season.episodes.find((item) => item.number === epNumber);
+  const epLabel = `S${seasonNumber} • EP ${String(epNumber).padStart(2, "0")}`;
+  const epTitle = ep ? `: ${ep.title}` : "";
+
+  vpNowPlayingTag.textContent = epLabel;
+  if (addonStreamsBar) {
+    addonStreamsBar.style.display = "flex";
+    addonStreamsLabel.textContent = `Resolving streams for ${epLabel}...`;
+    addonStreamsList.innerHTML = `<span class="auto-desc"><i class="fa-solid fa-spinner fa-spin"></i> Checking installed Stremio / CloudStream addons...</span>`;
   }
 
-  vpNowPlayingTag.textContent = `S${activeSeasonNumber} • EP ${String(epNumber).padStart(2, "0")}`;
+  try {
+    const resolved = window.VortexExtensions
+      ? await window.VortexExtensions.resolveStreamsForEpisode(
+          anime,
+          seasonNumber,
+          epNumber,
+          savedLinksMap,
+          activeStreamAbortController.signal
+        )
+      : [];
+
+    // Ignore stale response if user already clicked another episode or closed modal
+    if (requestId !== activeStreamRequestId || !activeAnime || activeAnime.id !== anime.id) return;
+
+    currentResolvedStreams = resolved;
+    renderResolvedStreamChips(epLabel);
+
+    const firstPlayableIdx = resolved.findIndex((s) => s.playableInBrowser);
+    if (firstPlayableIdx >= 0) {
+      playStreamCandidate(firstPlayableIdx, resumeTime);
+      if (infoModalScroll) infoModalScroll.scrollTo({ top: 0, behavior: "smooth" });
+      showToast(`Playing ${epLabel}${epTitle}`);
+    } else {
+      addonStreamsLabel.textContent = resolved.length
+        ? `${epLabel} — Found ${resolved.length} source(s) (not browser-playable)`
+        : `${epLabel} — No addon stream found yet`;
+      updateSubtitleOverlay();
+      recordWatchProgress();
+      showToast(`${epLabel}${epTitle} — Install an addon or load a stream URL`);
+    }
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    if (requestId !== activeStreamRequestId) return;
+    if (addonStreamsLabel) addonStreamsLabel.textContent = `${epLabel} — Addon lookup error`;
+    if (addonStreamsList) addonStreamsList.innerHTML = `<span class="auto-desc">${escapeHtml(err.message)}</span>`;
+  }
+}
+
+function renderResolvedStreamChips(epLabel) {
+  if (!addonStreamsBar || !addonStreamsList) return;
+  addonStreamsBar.style.display = "flex";
+  if (!currentResolvedStreams.length) {
+    addonStreamsLabel.textContent = `${epLabel} — No Addon / Extension Streams`;
+    addonStreamsList.innerHTML = `<span class="auto-desc">Install a Stremio / CloudStream extension in <strong>Manage Addons</strong> or use <strong>Stream / Local / .SRT</strong> above.</span>`;
+    return;
+  }
+
+  addonStreamsLabel.textContent = `${epLabel} — Available Streams (${currentResolvedStreams.length})`;
+  addonStreamsList.innerHTML = currentResolvedStreams
+    .map((s, idx) => {
+      const isAct = idx === activeStreamIndex ? "active" : "";
+      const isFailed = failedStreamUids.has(s.uid) ? "failed" : "";
+      const isUnplayable = !s.playableInBrowser ? "unplayable" : "";
+      const titleTip = s.notWebReadyReason ? `${s.title} (${s.notWebReadyReason})` : s.title;
+      return `
+      <button type="button" class="stream-source-chip ${isAct} ${isFailed} ${isUnplayable}" onclick="playStreamCandidate(${idx})" title="${escapeHtml(titleTip)}">
+        <span>${escapeHtml(s.provider)} • ${escapeHtml(s.title)}</span>
+        <span class="stream-fmt-tag">${escapeHtml(s.formatLabel || s.quality)}</span>
+      </button>
+    `;
+    })
+    .join("");
+}
+
+function playStreamCandidate(idx, resumeTime = 0) {
+  const stream = currentResolvedStreams[idx];
+  if (!stream || !activeAnime) return;
+
+  if (!stream.playableInBrowser) {
+    if (stream.externalUrl) {
+      showToast(`"${stream.provider}" is an external link only (not embeddable).`);
+    } else {
+      showToast(stream.notWebReadyReason || "This stream format cannot play in a web browser.");
+    }
+    return;
+  }
+
+  activeStreamIndex = idx;
+  const epLabel = `S${activeSeasonNumber} • EP ${String(activeEpisodeNumber || 1).padStart(2, "0")}`;
+  renderResolvedStreamChips(epLabel);
+
+  playerMode = "episode";
+  updateSourceSwitchButtons("episode");
+  playerModeLabel.textContent = `${activeAnime.title} — ${epLabel} (${stream.provider})`;
+  vpNowPlayingTag.textContent = `${epLabel} • ${stream.formatLabel || "Stream"}`;
+
+  // Cleanly stop previous playback engine before loading new stream
+  resetNativePlayer();
+  if (ytPlayer && typeof ytPlayer.stopVideo === "function") ytPlayer.stopVideo();
+
+  // Attach subtitles returned by Stremio / CloudStream extension if present
+  if (Array.isArray(stream.subtitles) && stream.subtitles.length > 0 && stream.subtitles[0].url) {
+    fetch(stream.subtitles[0].url)
+      .then((r) => (r.ok ? r.text() : null))
+      .then((txt) => {
+        if (txt) attachSubtitleText(txt, `${stream.subtitles[0].lang || "Sub"}.vtt`);
+      })
+      .catch(() => {});
+  }
+
+  if (stream.isYouTube) {
+    if (stream.playlistSub || stream.playlistDub) {
+      const plist =
+        psAudioSelect.value === "dub" && stream.playlistDub ? stream.playlistDub : stream.playlistSub;
+      loadYouTubeIntoPlayer({
+        type: "playlist",
+        playlistId: plist,
+        index: Math.max(0, (activeEpisodeNumber || 1) - 1),
+        autoplay: true,
+        startSeconds: resumeTime
+      });
+    } else if (stream.ytId) {
+      loadYouTubeIntoPlayer({
+        type: "video",
+        videoId: stream.ytId,
+        autoplay: true,
+        startSeconds: resumeTime
+      });
+    } else if (stream.url) {
+      const parsed = parseYouTubeInput(stream.url);
+      if (parsed?.videoId) {
+        loadYouTubeIntoPlayer({ type: "video", videoId: parsed.videoId, autoplay: true, startSeconds: resumeTime });
+      }
+    }
+  } else if (stream.url) {
+    loadNativeVideoStream(stream.url, Boolean(stream.isM3u8), resumeTime);
+  }
+
   updateSubtitleOverlay();
   recordWatchProgress();
-  showToast(`S${activeSeasonNumber} • EP ${String(epNumber).padStart(2, "0")}${epTitle}`);
+}
+
+// Single-pass non-repeating fallback if a stream fails to load
+function handlePlaybackFailure(reasonMsg) {
+  const current = currentResolvedStreams[activeStreamIndex];
+  if (current) {
+    if (failedStreamUids.has(current.uid)) return; // Guard against duplicate error events
+    failedStreamUids.add(current.uid);
+  }
+
+  const nextIdx = currentResolvedStreams.findIndex(
+    (s, idx) => idx !== activeStreamIndex && s.playableInBrowser && !failedStreamUids.has(s.uid)
+  );
+  const epLabel = `S${activeSeasonNumber} • EP ${String(activeEpisodeNumber || 1).padStart(2, "0")}`;
+  renderResolvedStreamChips(epLabel);
+
+  if (nextIdx >= 0) {
+    showToast(`Switching stream (${reasonMsg})`);
+    playStreamCandidate(nextIdx, 0);
+  } else {
+    resetNativePlayer();
+    showToast(reasonMsg || "No other playable stream available for this episode.");
+  }
 }
 
 function closeAnimeInfo() {
+  if (activeStreamAbortController) {
+    activeStreamAbortController.abort();
+    activeStreamAbortController = null;
+  }
+  activeStreamRequestId++;
   recordWatchProgress();
   animeInfoModal.classList.remove("open");
   stopProgressLoop();
@@ -2042,12 +2347,19 @@ function closeAnimeInfoOnBackdrop(e) {
 }
 
 // ==========================================================================
-// Settings Modal & Official Auto-Sync Workflow
+// Settings Modal, Stremio/CloudStream Extensions & Auto-Sync Workflow
 // ==========================================================================
 function openSettingsModal() {
   renderSavedLinksManager();
+  renderInstalledExtensions();
   settingsModal.classList.add("open");
   document.body.style.overflow = "hidden";
+}
+
+function openExtensionsSettings() {
+  if (animeInfoModal.classList.contains("open")) closeAnimeInfo();
+  openSettingsModal();
+  switchSettingsTab("extensions");
 }
 
 function closeSettingsModal() {
@@ -2066,8 +2378,119 @@ function switchSettingsTab(tabName) {
     b.classList.toggle("active", b.dataset.tab === tabName);
   });
   document.getElementById("settingsTabAutomation").classList.toggle("active", tabName === "automation");
+  document.getElementById("settingsTabExtensions").classList.toggle("active", tabName === "extensions");
   document.getElementById("settingsTabLibrary").classList.toggle("active", tabName === "library");
   document.getElementById("settingsTabPreferences").classList.toggle("active", tabName === "preferences");
+}
+
+function setExtStatus(htmlMsg, visible = true) {
+  if (!extensionStatusBanner) return;
+  extensionStatusBanner.style.display = visible ? "block" : "none";
+  extensionStatusBanner.innerHTML = htmlMsg;
+}
+
+async function handleInstallStremioAddon() {
+  const url = stremioManifestInput.value.trim();
+  if (!url) {
+    setExtStatus("Paste a Stremio <code>manifest.json</code> URL first.");
+    return;
+  }
+  setExtStatus(`<i class="fa-solid fa-spinner fa-spin"></i> Fetching Stremio addon manifest...`);
+  try {
+    const entry = await window.VortexExtensions.installStremioAddon(url);
+    stremioManifestInput.value = "";
+    renderInstalledExtensions();
+    setExtStatus(`Installed Stremio addon <strong>${escapeHtml(entry.name)}</strong> (v${escapeHtml(entry.version)}) — resources: ${escapeHtml(entry.resources.join(", "))}.`);
+    showToast(`Added Stremio addon: ${entry.name}`);
+  } catch (err) {
+    setExtStatus(`Could not install Stremio addon: ${escapeHtml(err.message)}`);
+  }
+}
+
+async function installPresetCinemetaAddon() {
+  stremioManifestInput.value = "https://v3-cinemeta.strem.io/manifest.json";
+  await handleInstallStremioAddon();
+}
+
+async function handleInstallCloudStreamExt() {
+  const inputVal = cloudstreamRepoInput.value.trim();
+  if (!inputVal) {
+    setExtStatus("Paste a CloudStream <code>repo.json</code> / <code>plugins.json</code> URL or Extension JSON.");
+    return;
+  }
+  setExtStatus(`<i class="fa-solid fa-spinner fa-spin"></i> Loading CloudStream extension / repository...`);
+  try {
+    const res = await window.VortexExtensions.installCloudStreamExtension(inputVal);
+    cloudstreamRepoInput.value = "";
+    renderInstalledExtensions();
+    setExtStatus(escapeHtml(res.note));
+    showToast("CloudStream extension added");
+  } catch (err) {
+    setExtStatus(`Could not install CloudStream extension: ${escapeHtml(err.message)}`);
+  }
+}
+
+async function handleInstallSampleCloudStreamExt() {
+  try {
+    const res = await window.VortexExtensions.installSampleCloudStreamExtension();
+    renderInstalledExtensions();
+    setExtStatus(`Installed sample CloudStream-Web provider! Open <strong>Solo Leveling → Season 1 → EP 01</strong> to test direct MP4 playback via extensions.`);
+    showToast(res.note);
+  } catch (err) {
+    setExtStatus(`Error: ${escapeHtml(err.message)}`);
+  }
+}
+
+function renderInstalledExtensions() {
+  if (!installedExtensionsList || !window.VortexExtensions) return;
+  const list = window.VortexExtensions.getInstalled();
+  if (!list.length) {
+    installedExtensionsList.innerHTML = `<p class="auto-desc">No Stremio addons or CloudStream extensions installed yet.</p>`;
+    return;
+  }
+
+  installedExtensionsList.innerHTML = list
+    .map((ext) => {
+      const kindLabel =
+        ext.kind === "stremio"
+          ? "Stremio Addon"
+          : ext.kind === "cloudstream-web"
+            ? "CloudStream Web"
+            : `CloudStream Repo (${ext.plugins?.length || 0} plugins)`;
+      const detail =
+        ext.kind === "stremio"
+          ? `Resources: ${(ext.resources || []).join(", ")} • Types: ${(ext.types || []).join(", ")}`
+          : ext.description || "";
+      return `
+      <div class="saved-link-row">
+        <div class="saved-link-info">
+          <h5>${escapeHtml(ext.name)} <span class="ext-kind-pill">${escapeHtml(kindLabel)}</span></h5>
+          <p>${escapeHtml(detail)}</p>
+        </div>
+        <div class="saved-link-actions">
+          <button type="button" class="btn btn-glass btn-sm" data-uid="${escapeHtml(ext.uid)}" onclick="toggleExtensionItem(this.dataset.uid)">
+            ${ext.enabled ? "Enabled" : "Disabled"}
+          </button>
+          <button type="button" class="btn btn-reset-inline btn-sm" data-uid="${escapeHtml(ext.uid)}" onclick="removeExtensionItem(this.dataset.uid)">
+            <i class="fa-solid fa-trash"></i>
+          </button>
+        </div>
+      </div>
+    `;
+    })
+    .join("");
+}
+
+function toggleExtensionItem(uid) {
+  window.VortexExtensions.toggleExtensionEnabled(uid);
+  renderInstalledExtensions();
+  showToast("Updated extension status");
+}
+
+function removeExtensionItem(uid) {
+  window.VortexExtensions.removeExtension(uid);
+  renderInstalledExtensions();
+  showToast("Removed extension");
 }
 
 function setAutoStatus(htmlMsg, isVisible = true) {

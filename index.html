@@ -242,10 +242,11 @@
         </div>
         <div class="discovery-controls-row">
           <select id="discoverProviderSelect" class="glass-select discover-select">
-            <option value="auto">All Sources (AniList + TVMaze + TMDB)</option>
+            <option value="auto">All Sources (AniList + TVMaze + TMDB + Addons)</option>
             <option value="anilist-anime">AniList — Anime</option>
             <option value="anilist-movie">AniList — Movies</option>
             <option value="tvmaze-series">TVMaze — TV Series</option>
+            <option value="stremio">Installed Stremio Catalog Addons</option>
             <option value="tmdb">TMDB — Movies &amp; Series (API Key)</option>
           </select>
           <input type="text" id="discoverQueryInput" class="glass-input discover-input" placeholder="Search any Anime, Movie, or TV Series..." />
@@ -475,6 +476,20 @@
               </div>
             </div>
           </div>
+
+          <!-- Addon & Extension Stream Sources Bar (Stremio / CloudStream ExtractorLinks) -->
+          <div class="addon-streams-bar" id="addonStreamsBar" style="display: none;">
+            <div class="addon-streams-head">
+              <span class="addon-streams-title">
+                <i class="fa-solid fa-puzzle-piece"></i>
+                <span id="addonStreamsLabel">Extension &amp; Addon Streams</span>
+              </span>
+              <button type="button" class="btn-link-muted" onclick="openExtensionsSettings()">
+                <i class="fa-solid fa-plus"></i> Manage Addons
+              </button>
+            </div>
+            <div class="addon-streams-list" id="addonStreamsList"></div>
+          </div>
         </section>
 
         <!-- 2. Anime Info (Summary, Cast, Genre, Studio, Meta) -->
@@ -566,13 +581,16 @@
 
       <div class="settings-tabs">
         <button type="button" class="settings-tab-btn active" data-tab="automation" onclick="switchSettingsTab('automation')">
-          <i class="fa-solid fa-wand-magic-sparkles"></i> Auto-Add &amp; Sync Workflow
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Auto-Add &amp; Sync
+        </button>
+        <button type="button" class="settings-tab-btn" data-tab="extensions" onclick="switchSettingsTab('extensions')">
+          <i class="fa-solid fa-puzzle-piece"></i> Stremio &amp; CloudStream Addons
         </button>
         <button type="button" class="settings-tab-btn" data-tab="library" onclick="switchSettingsTab('library')">
           <i class="fa-solid fa-bookmark"></i> Saved Links &amp; History
         </button>
         <button type="button" class="settings-tab-btn" data-tab="preferences" onclick="switchSettingsTab('preferences')">
-          <i class="fa-solid fa-sliders"></i> Site &amp; Player Settings
+          <i class="fa-solid fa-sliders"></i> Site &amp; Player
         </button>
       </div>
 
@@ -624,6 +642,60 @@
                 <i class="fa-solid fa-trash-can"></i> Clear Browser-Added Anime
               </button>
             </div>
+          </div>
+        </div>
+
+        <!-- Stremio & CloudStream Extensions Tab -->
+        <div id="settingsTabExtensions" class="settings-tab-panel">
+          <div class="auto-card">
+            <div class="auto-card-header">
+              <h4><i class="fa-solid fa-plug-circle-plus"></i> Install Stremio Addon (manifest.json)</h4>
+              <span class="badge quality">Stremio HTTP Protocol</span>
+            </div>
+            <p class="auto-desc">
+              Paste any CORS-enabled Stremio addon <code>manifest.json</code> URL (or <code>stremio://</code> link). Supports <code>/catalog</code>, <code>/meta</code>, and <code>/stream/{type}/{id}.json</code> with automatic IMDb (<code>tt...</code>) &amp; Kitsu ID resolution.
+            </p>
+            <div class="ext-install-row">
+              <input type="text" id="stremioManifestInput" class="glass-input" placeholder="https://your-addon.example/manifest.json" />
+              <button type="button" class="btn btn-primary btn-sm" onclick="handleInstallStremioAddon()">
+                <i class="fa-solid fa-plus"></i> Add Stremio Addon
+              </button>
+            </div>
+            <div class="auto-actions-row">
+              <button type="button" class="btn btn-glass btn-sm" onclick="installPresetCinemetaAddon()">
+                <i class="fa-solid fa-film"></i> Add Cinemeta Official Catalog (v3-cinemeta.strem.io)
+              </button>
+            </div>
+          </div>
+
+          <div class="auto-card">
+            <div class="auto-card-header">
+              <h4><i class="fa-solid fa-cubes"></i> Install CloudStream Repo / Web Extension</h4>
+              <span class="badge sub-dub">repo.json / plugins.json / ExtractorLink</span>
+            </div>
+            <p class="auto-desc">
+              Paste a CloudStream <code>repo.json</code> or <code>plugins.json</code> URL, or a Vortex CloudStream-Web JSON Extension (<code>ExtractorLink</code> format). Note: compiled Android <code>.cs3</code> plugins are indexed for inspection, while CloudStream-Web JSON &amp; Stremio addons stream directly in the browser.
+            </p>
+            <div class="ext-install-row">
+              <input type="text" id="cloudstreamRepoInput" class="glass-input" placeholder="https://.../repo.json or plugins.json or paste Extension JSON" />
+              <button type="button" class="btn btn-primary btn-sm" onclick="handleInstallCloudStreamExt()">
+                <i class="fa-solid fa-cloud-arrow-down"></i> Add Extension
+              </button>
+            </div>
+            <div class="auto-actions-row">
+              <button type="button" class="btn btn-glass btn-sm" onclick="handleInstallSampleCloudStreamExt()">
+                <i class="fa-solid fa-flask"></i> Install Sample CloudStream-Web Provider (Test Solo Leveling S1E1)
+              </button>
+            </div>
+          </div>
+
+          <div id="extensionStatusBanner" class="auto-sync-status" style="display: none;"></div>
+
+          <div class="auto-card">
+            <div class="auto-card-header">
+              <h4><i class="fa-solid fa-layer-group"></i> Installed Addons &amp; Extensions</h4>
+            </div>
+            <div id="installedExtensionsList" class="saved-links-list"></div>
           </div>
         </div>
 
@@ -746,6 +818,7 @@
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
   <script src="https://www.youtube.com/iframe_api"></script>
   <script src="anime-data.js"></script>
+  <script src="extensions.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
