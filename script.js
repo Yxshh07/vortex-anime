@@ -1,151 +1,4 @@
-// VortexAnime Data & Interactive Engine
-
-const ANIME_DATA = [
-  {
-    id: 1,
-    title: "Solo Leveling: Arise",
-    category: "Action",
-    language: "Japanese (Sub)",
-    year: "2024",
-    rating: 9.8,
-    episodes: 12,
-    image: "https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ", // Demo player placeholder
-    description: "In a world where hunters battle deadly monsters, Sung Jinwoo starts as the weakest hunter of all mankind, discovering a secret mechanism to level up endlessly."
-  },
-  {
-    id: 2,
-    title: "Demon Slayer: Hashira Training Arc",
-    category: "Dark Fantasy",
-    language: "Hindi (Dub)",
-    year: "2024",
-    rating: 9.6,
-    episodes: 8,
-    image: "https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "Tanjiro undergoes rigorous training with the powerful Hashira to prepare for the ultimate showdown against Muzan Kibutsuji."
-  },
-  {
-    id: 3,
-    title: "Jujutsu Kaisen Season 2",
-    category: "Supernatural",
-    language: "Dual Audio",
-    year: "2023",
-    rating: 9.7,
-    episodes: 23,
-    image: "https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "Explores the past connection between Satoru Gojo and Suguru Geto during their student years at Jujutsu High, followed by the Shibuya Incident."
-  },
-  {
-    id: 4,
-    title: "Attack on Titan: The Final Season",
-    category: "Action",
-    language: "English (Dub)",
-    year: "2023",
-    rating: 9.9,
-    episodes: 28,
-    image: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "Eren Yeager vows to eliminate all titans after his hometown is breached, uncovering secrets about humanity and the world beyond walls."
-  },
-  {
-    id: 5,
-    title: "Chainsaw Man",
-    category: "Dark Fantasy",
-    language: "Japanese (Sub)",
-    year: "2022",
-    rating: 9.2,
-    episodes: 12,
-    image: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "Denji merges with his pet devil Pochita to become Chainsaw Man, hunting dangerous devils for Public Safety Devil Hunters."
-  },
-  {
-    id: 6,
-    title: "Frieren: Beyond Journey's End",
-    category: "Fantasy",
-    language: "Japanese (Sub)",
-    year: "2023",
-    rating: 9.8,
-    episodes: 28,
-    image: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "An elf mage who defeated the Demon King reflects on the passing of time, mortal companions, and life's quiet beauty."
-  },
-  {
-    id: 7,
-    title: "Cyberpunk: Edgerunners",
-    category: "Sci-Fi",
-    language: "English (Dub)",
-    year: "2022",
-    rating: 9.4,
-    episodes: 10,
-    image: "https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "A street kid trying to survive in a technology and body modification-obsessed city of the future decides to become a mercenary outlaw."
-  },
-  {
-    id: 8,
-    title: "My Hero Academia Season 7",
-    category: "Shounen",
-    language: "Hindi (Dub)",
-    year: "2024",
-    rating: 9.1,
-    episodes: 21,
-    image: "https://images.unsplash.com/photo-1579783902614-a3fb3927b675?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "Izuku Midoriya continues his journey to become the top hero while society faces full-scale war against All For One."
-  },
-  {
-    id: 9,
-    title: "Bleach: Thousand-Year Blood War",
-    category: "Action",
-    language: "Dual Audio",
-    year: "2024",
-    rating: 9.5,
-    episodes: 26,
-    image: "https://images.unsplash.com/photo-1514539079130-25950c84af65?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "Ichigo Kurosaki returns to defend Soul Society against Yhwach and the Quincy empire in a war spanning centuries."
-  },
-  {
-    id: 10,
-    title: "Kaguya-sama: Love Is War",
-    category: "Romance",
-    language: "English (Dub)",
-    year: "2020-2021",
-    rating: 9.0,
-    episodes: 36,
-    image: "https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "Two genius student council leaders engage in intellectual mind games to force each other to confess their feelings first."
-  },
-  {
-    id: 11,
-    title: "Death Note",
-    category: "Psychological",
-    language: "Dual Audio",
-    year: "Classic",
-    rating: 9.7,
-    episodes: 37,
-    image: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "High school student Light Yagami discovers a mysterious notebook that grants him the power to kill anyone whose name he writes in it."
-  },
-  {
-    id: 12,
-    title: "Spy x Family Season 2",
-    category: "Slice of Life",
-    language: "Hindi (Dub)",
-    year: "2023",
-    rating: 9.3,
-    episodes: 12,
-    image: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=800&q=80",
-    embedUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
-    description: "A secret spy, an assassin, and a telepathic child pretend to be a normal family while keeping their true identities hidden."
-  }
-];
+// VortexAnime Interactive Engine & Info Panel
 
 // State Management
 let currentFilter = {
@@ -155,6 +8,10 @@ let currentFilter = {
   search: "",
   sort: "popular"
 };
+
+let activeAnime = null;
+let activeSeasonNumber = 1;
+let activeEpisodeNumber = null;
 
 // DOM Elements
 const animeGrid = document.getElementById("animeGrid");
@@ -166,20 +23,73 @@ const clearSearchBtn = document.getElementById("clearSearchBtn");
 const resetFiltersBtn = document.getElementById("resetFiltersBtn");
 const resultsCount = document.getElementById("resultsCount");
 const noResultsMessage = document.getElementById("noResultsMessage");
-const videoModal = document.getElementById("videoModal");
-const videoPlayerFrame = document.getElementById("videoPlayerFrame");
+
+// Hero Elements
+const heroBackdrop = document.getElementById("heroBackdrop");
+const heroTitle = document.getElementById("heroTitle");
+const heroDescription = document.getElementById("heroDescription");
+const heroMeta = document.getElementById("heroMeta");
+
+// Info Panel Modal Elements
+const animeInfoModal = document.getElementById("animeInfoModal");
+const infoModalScroll = document.getElementById("infoModalScroll");
 const modalTitle = document.getElementById("modalTitle");
+const modalSubtitle = document.getElementById("modalSubtitle");
 const modalBadge = document.getElementById("modalBadge");
+const trailerFrame = document.getElementById("trailerFrame");
+const trailerYoutubeLink = document.getElementById("trailerYoutubeLink");
+const infoPoster = document.getElementById("infoPoster");
+const infoStatsPills = document.getElementById("infoStatsPills");
+const infoGenresRow = document.getElementById("infoGenresRow");
+const infoSummary = document.getElementById("infoSummary");
+const infoCastGrid = document.getElementById("infoCastGrid");
+const seasonCountBadge = document.getElementById("seasonCountBadge");
+const seasonSelect = document.getElementById("seasonSelect");
+const seasonPills = document.getElementById("seasonPills");
+const selectedSeasonHeading = document.getElementById("selectedSeasonHeading");
+const selectedSeasonEpCount = document.getElementById("selectedSeasonEpCount");
+const episodesSerialList = document.getElementById("episodesSerialList");
+
+// Toast
 const toast = document.getElementById("toast");
 const toastText = document.getElementById("toastText");
 
 // Initialize Website
 document.addEventListener("DOMContentLoaded", () => {
+  hydrateHero();
   renderGrid();
   setupEventListeners();
 });
 
-// Event Listeners Setup
+function escapeHtml(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function hydrateHero() {
+  if (!Array.isArray(ANIME_DATA) || ANIME_DATA.length === 0) return;
+  const featured = ANIME_DATA[0];
+  if (heroBackdrop) {
+    heroBackdrop.style.backgroundImage = `url('${featured.banner || featured.image}')`;
+  }
+  if (heroTitle) heroTitle.textContent = featured.title;
+  if (heroDescription) heroDescription.textContent = featured.description;
+  if (heroMeta) {
+    const seasonLabel = featured.seasonCount === 1 ? "1 Season" : `${featured.seasonCount} Seasons`;
+    heroMeta.innerHTML = `
+      <span><i class="fa-solid fa-star meta-star"></i> ${featured.rating}</span>
+      <span><i class="fa-regular fa-clock"></i> ${escapeHtml(featured.duration)}</span>
+      <span><i class="fa-solid fa-calendar-days"></i> ${escapeHtml(featured.releaseYear)}</span>
+      <span><i class="fa-solid fa-layer-group"></i> ${seasonLabel}</span>
+    `;
+  }
+}
+
 function setupEventListeners() {
   categoryFilter.addEventListener("change", (e) => {
     currentFilter.category = e.target.value;
@@ -212,25 +122,87 @@ function setupEventListeners() {
   resetFiltersBtn.addEventListener("click", resetFilters);
 
   // Sorting Chips
-  document.querySelectorAll(".view-toggles .chip").forEach(chip => {
+  document.querySelectorAll(".view-toggles .chip").forEach((chip) => {
     chip.addEventListener("click", (e) => {
-      document.querySelectorAll(".view-toggles .chip").forEach(c => c.classList.remove("active"));
+      document.querySelectorAll(".view-toggles .chip").forEach((c) => c.classList.remove("active"));
       e.target.classList.add("active");
       currentFilter.sort = e.target.dataset.sort;
       renderGrid();
     });
   });
+
+  // Season Dropdown Change
+  seasonSelect.addEventListener("change", (e) => {
+    if (!activeAnime) return;
+    selectSeason(Number(e.target.value));
+  });
+
+  // Escape Key Closes Modal
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && animeInfoModal.classList.contains("open")) {
+      closeAnimeInfo();
+    }
+  });
 }
 
-// Filter and Render Logic
+function matchesYearFilter(anime, yearFilterValue) {
+  if (yearFilterValue === "all") return true;
+  const years = (anime.years && anime.years.length ? anime.years : [anime.releaseYear || anime.year])
+    .map((y) => parseInt(y, 10))
+    .filter((y) => !Number.isNaN(y));
+
+  if (yearFilterValue === "Classic") {
+    return years.some((y) => y < 2010);
+  }
+  if (yearFilterValue.includes("-")) {
+    const [start, end] = yearFilterValue.split("-").map((n) => parseInt(n, 10));
+    return years.some((y) => y >= start && y <= end);
+  }
+  const target = parseInt(yearFilterValue, 10);
+  return years.includes(target);
+}
+
+function matchesCategoryFilter(anime, categoryValue) {
+  if (categoryValue === "all") return true;
+  const target = categoryValue.toLowerCase();
+  if (anime.category.toLowerCase() === target) return true;
+  if (Array.isArray(anime.filterCategories) && anime.filterCategories.some((c) => c.toLowerCase() === target)) {
+    return true;
+  }
+  if (Array.isArray(anime.genres) && anime.genres.some((g) => g.toLowerCase() === target)) {
+    return true;
+  }
+  return false;
+}
+
+function matchesLanguageFilter(anime, langValue) {
+  if (langValue === "all") return true;
+  const keyword = langValue.split(" ")[0].toLowerCase();
+  if (anime.language.toLowerCase().includes(keyword)) return true;
+  if (Array.isArray(anime.languages) && anime.languages.some((l) => l.toLowerCase().includes(keyword))) {
+    return true;
+  }
+  return false;
+}
+
+// Filter and Render Grid
 function renderGrid() {
-  let filtered = ANIME_DATA.filter(item => {
-    const matchCategory = currentFilter.category === "all" || item.category === currentFilter.category;
-    const matchLanguage = currentFilter.language === "all" || item.language.includes(currentFilter.language.split(" ")[0]);
-    const matchYear = currentFilter.year === "all" || item.year === currentFilter.year;
-    const matchSearch = !currentFilter.search || 
-      item.title.toLowerCase().includes(currentFilter.search) || 
+  let filtered = ANIME_DATA.filter((item) => {
+    const matchCategory = matchesCategoryFilter(item, currentFilter.category);
+    const matchLanguage = matchesLanguageFilter(item, currentFilter.language);
+    const matchYear = matchesYearFilter(item, currentFilter.year);
+    const castText = Array.isArray(item.cast)
+      ? item.cast.map((c) => `${c.character} ${c.voiceActor}`).join(" ").toLowerCase()
+      : "";
+    const genresText = Array.isArray(item.genres) ? item.genres.join(" ").toLowerCase() : "";
+
+    const matchSearch =
+      !currentFilter.search ||
+      item.title.toLowerCase().includes(currentFilter.search) ||
+      (item.romajiTitle || "").toLowerCase().includes(currentFilter.search) ||
       item.category.toLowerCase().includes(currentFilter.search) ||
+      genresText.includes(currentFilter.search) ||
+      castText.includes(currentFilter.search) ||
       item.description.toLowerCase().includes(currentFilter.search);
 
     return matchCategory && matchLanguage && matchYear && matchSearch;
@@ -240,45 +212,54 @@ function renderGrid() {
   if (currentFilter.sort === "rating") {
     filtered.sort((a, b) => b.rating - a.rating);
   } else if (currentFilter.sort === "latest") {
-    filtered.sort((a, b) => b.id - a.id);
+    filtered.sort((a, b) => parseInt(b.year, 10) - parseInt(a.year, 10));
   }
 
-  // Update Count
   resultsCount.textContent = `Showing ${filtered.length} Anime`;
 
-  // Render HTML
   if (filtered.length === 0) {
     animeGrid.innerHTML = "";
     noResultsMessage.style.display = "block";
-  } else {
-    noResultsMessage.style.display = "none";
-    animeGrid.innerHTML = filtered.map(anime => `
-      <div class="anime-card" onclick="openPlayer(${anime.id})">
+    return;
+  }
+
+  noResultsMessage.style.display = "none";
+  animeGrid.innerHTML = filtered
+    .map((anime) => {
+      const seasonText = anime.seasonCount === 1 ? "1 Season" : `${anime.seasonCount} Seasons`;
+      const yearLabel =
+        anime.releaseYear && anime.year && anime.releaseYear !== anime.year
+          ? `${anime.releaseYear}–${anime.year}`
+          : anime.releaseYear || anime.year;
+
+      return `
+      <div class="anime-card" onclick="openAnimeInfo(${anime.id})">
         <div class="card-thumbnail-wrapper">
-          <img src="${anime.image}" alt="${anime.title}" class="card-thumbnail" loading="lazy" />
+          <img src="${escapeHtml(anime.image)}" alt="${escapeHtml(anime.title)} Official Poster" class="card-thumbnail" loading="lazy" />
           <div class="card-top-badges">
             <span class="card-rating-badge"><i class="fa-solid fa-star"></i> ${anime.rating}</span>
-            <span class="card-lang-badge">${anime.language}</span>
+            <span class="card-lang-badge">${escapeHtml(anime.language)}</span>
           </div>
+          <span class="card-bottom-badge"><i class="fa-solid fa-layer-group"></i> ${seasonText}</span>
           <div class="card-overlay-actions">
-            <button class="play-hover-btn" title="Watch Now">
+            <button class="play-hover-btn" title="Open Info, Trailer &amp; Episodes">
               <i class="fa-solid fa-play"></i>
             </button>
           </div>
         </div>
         <div class="card-body">
-          <h4 class="anime-card-title">${anime.title}</h4>
+          <h4 class="anime-card-title">${escapeHtml(anime.title)}</h4>
           <div class="anime-card-meta">
-            <span class="anime-genre-tag">${anime.category}</span>
-            <span><i class="fa-solid fa-calendar-days"></i> ${anime.year}</span>
+            <span class="anime-genre-tag">${escapeHtml(anime.category)}</span>
+            <span><i class="fa-solid fa-calendar-days"></i> ${escapeHtml(yearLabel)}</span>
           </div>
         </div>
       </div>
-    `).join("");
-  }
+    `;
+    })
+    .join("");
 }
 
-// Reset Filters Function
 function resetFilters() {
   currentFilter = {
     category: "all",
@@ -293,52 +274,173 @@ function resetFilters() {
   yearFilter.value = "all";
   searchInput.value = "";
   clearSearchBtn.style.display = "none";
-  
-  document.querySelectorAll(".view-toggles .chip").forEach(c => c.classList.remove("active"));
+
+  document.querySelectorAll(".view-toggles .chip").forEach((c) => c.classList.remove("active"));
   document.querySelector(".view-toggles .chip[data-sort='popular']").classList.add("active");
 
   renderGrid();
   showToast("All filters have been reset");
 }
 
-// Modal Player Functions
-function openPlayer(animeId) {
-  const anime = ANIME_DATA.find(a => a.id === animeId);
+// Open Info Panel Modal (1. Trailer -> 2. Info & Cast -> 3. Season Selector -> 4. Serial Episodes)
+function openAnimeInfo(animeId) {
+  const anime = ANIME_DATA.find((a) => a.id === animeId);
   if (!anime) return;
 
+  activeAnime = anime;
+  activeSeasonNumber = anime.seasons && anime.seasons.length ? anime.seasons[0].seasonNumber : 1;
+  activeEpisodeNumber = null;
+
+  // Header
   modalTitle.textContent = anime.title;
+  modalSubtitle.textContent = anime.romajiTitle !== anime.title ? anime.romajiTitle : `${anime.studio} • ${anime.releaseYear}`;
   modalBadge.textContent = anime.language;
-  // Demo stream embed (Big Buck Bunny demo or youtube)
-  videoPlayerFrame.src = "https://www.youtube.com/embed/L3oOldviigY?autoplay=1";
-  videoModal.classList.add("open");
+
+  // 1. Official Trailer (First Thing)
+  if (anime.trailerId) {
+    trailerFrame.src = `https://www.youtube.com/embed/${anime.trailerId}?rel=0`;
+    trailerYoutubeLink.href = `https://www.youtube.com/watch?v=${anime.trailerId}`;
+    trailerYoutubeLink.style.display = "inline-flex";
+  } else {
+    trailerFrame.src = "";
+    trailerYoutubeLink.style.display = "none";
+  }
+
+  // 2. Anime Info (Poster, Stats, Genres, Summary, Cast)
+  infoPoster.src = anime.image;
+  infoPoster.alt = `${anime.title} Official Poster`;
+
+  const seasonCountLabel = anime.seasonCount === 1 ? "1 Season" : `${anime.seasonCount} Seasons`;
+  infoStatsPills.innerHTML = `
+    <span class="info-stat-pill star"><i class="fa-solid fa-star"></i> ${anime.rating} / 10</span>
+    <span class="info-stat-pill"><i class="fa-solid fa-calendar-days"></i> ${escapeHtml(anime.releaseYear)}</span>
+    <span class="info-stat-pill"><i class="fa-solid fa-layer-group"></i> ${seasonCountLabel}</span>
+    <span class="info-stat-pill"><i class="fa-solid fa-film"></i> ${anime.totalEpisodes} Episodes</span>
+    <span class="info-stat-pill"><i class="fa-regular fa-clock"></i> ${escapeHtml(anime.duration)}</span>
+    <span class="info-stat-pill"><i class="fa-solid fa-building"></i> ${escapeHtml(anime.studio)}</span>
+    <span class="info-stat-pill"><i class="fa-solid fa-language"></i> ${escapeHtml((anime.languages || [anime.language]).join(", "))}</span>
+  `;
+
+  infoGenresRow.innerHTML = (anime.genres || [anime.category])
+    .map((genre) => `<span class="info-genre-chip">${escapeHtml(genre)}</span>`)
+    .join("");
+
+  infoSummary.textContent = anime.description;
+
+  infoCastGrid.innerHTML = (anime.cast || [])
+    .map(
+      (member) => `
+      <div class="cast-card">
+        <img src="${escapeHtml(member.image)}" alt="${escapeHtml(member.character)}" class="cast-avatar" loading="lazy" />
+        <div class="cast-meta">
+          <div class="cast-char-name">${escapeHtml(member.character)}</div>
+          <div class="cast-va-name">VA: ${escapeHtml(member.voiceActor)}</div>
+          <div class="cast-role-tag">${escapeHtml(member.role)}</div>
+        </div>
+      </div>
+    `
+    )
+    .join("");
+
+  // 3. Season Selector (Exact Number of Seasons)
+  seasonCountBadge.textContent = seasonCountLabel;
+  seasonSelect.innerHTML = anime.seasons
+    .map(
+      (s) =>
+        `<option value="${s.seasonNumber}">${escapeHtml(s.title)} (${escapeHtml(s.year)}) • ${s.episodeCount} Eps</option>`
+    )
+    .join("");
+
+  seasonPills.innerHTML = anime.seasons
+    .map(
+      (s) => `
+      <button type="button" class="season-pill-btn ${s.seasonNumber === activeSeasonNumber ? "active" : ""}" data-season="${s.seasonNumber}" onclick="selectSeason(${s.seasonNumber})">
+        S${s.seasonNumber} • ${escapeHtml(s.year)} (${s.episodeCount} Ep)
+      </button>
+    `
+    )
+    .join("");
+
+  // 4. Render Episodes Serially for Chosen Season
+  selectSeason(activeSeasonNumber);
+
+  // Open modal & reset scroll to top so Trailer is the very first thing visible
+  animeInfoModal.classList.add("open");
   document.body.style.overflow = "hidden";
+  if (infoModalScroll) infoModalScroll.scrollTop = 0;
 }
 
-function closePlayer() {
-  videoModal.classList.remove("open");
-  videoPlayerFrame.src = "";
+function selectSeason(seasonNumber) {
+  if (!activeAnime) return;
+  const season = activeAnime.seasons.find((s) => s.seasonNumber === seasonNumber) || activeAnime.seasons[0];
+  if (!season) return;
+
+  activeSeasonNumber = season.seasonNumber;
+  activeEpisodeNumber = null;
+
+  seasonSelect.value = String(season.seasonNumber);
+  document.querySelectorAll(".season-pill-btn").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.season) === season.seasonNumber);
+  });
+
+  selectedSeasonHeading.textContent = `${season.title} (${season.year}) — Episodes`;
+  selectedSeasonEpCount.textContent = `${season.episodes.length} Episodes`;
+
+  episodesSerialList.innerHTML = season.episodes
+    .map((ep) => {
+      const epStr = String(ep.number).padStart(2, "0");
+      return `
+      <div class="episode-row" data-ep="${ep.number}" onclick="selectEpisode(${ep.number})">
+        <div class="episode-num-badge">
+          <span class="ep-prefix">EP</span>
+          <span class="ep-val">${epStr}</span>
+        </div>
+        <div class="episode-content">
+          <div class="episode-top-line">
+            <h5 class="episode-title">${ep.number}. ${escapeHtml(ep.title)}</h5>
+            <span class="episode-meta">
+              <span><i class="fa-regular fa-clock"></i> ${ep.runtime}m</span>
+              <span><i class="fa-regular fa-calendar"></i> ${escapeHtml(ep.airdate)}</span>
+            </span>
+          </div>
+          <p class="episode-synopsis">${escapeHtml(ep.synopsis)}</p>
+        </div>
+      </div>
+    `;
+    })
+    .join("");
+}
+
+function selectEpisode(epNumber) {
+  activeEpisodeNumber = epNumber;
+  document.querySelectorAll(".episode-row").forEach((row) => {
+    row.classList.toggle("active", Number(row.dataset.ep) === epNumber);
+  });
+  let epTitle = "";
+  if (activeAnime) {
+    const season = activeAnime.seasons.find((s) => s.seasonNumber === activeSeasonNumber);
+    const ep = season && season.episodes.find((item) => item.number === epNumber);
+    if (ep) epTitle = `: ${ep.title}`;
+  }
+  showToast(`S${activeSeasonNumber} • EP ${String(epNumber).padStart(2, "0")}${epTitle}`);
+}
+
+function closeAnimeInfo() {
+  animeInfoModal.classList.remove("open");
+  trailerFrame.src = "";
   document.body.style.overflow = "auto";
 }
 
-function closePlayerOnBackdrop(e) {
-  if (e.target === videoModal) {
-    closePlayer();
+function closeAnimeInfoOnBackdrop(e) {
+  if (e.target === animeInfoModal) {
+    closeAnimeInfo();
   }
 }
 
-// Toast Notification
 function showToast(msg) {
   toastText.textContent = msg;
   toast.classList.add("show");
   setTimeout(() => {
     toast.classList.remove("show");
   }, 3000);
-}
-
-// Hero details toggle
-function toggleDetails(id) {
-  const anime = ANIME_DATA.find(a => a.id === id);
-  if (anime) {
-    showToast(`Category: ${anime.category} | Release: ${anime.year} | Rating: ${anime.rating}`);
-  }
 }

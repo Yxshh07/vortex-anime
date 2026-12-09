@@ -352,7 +352,7 @@ body {
 .hero-backdrop {
   position: absolute;
   inset: 0;
-  background-image: url('https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=1600&q=80');
+  background-color: #0f172a;
   background-size: cover;
   background-position: center 25%;
   transition: transform 1.2s cubic-bezier(0.16, 1, 0.3, 1);
@@ -823,6 +823,25 @@ body {
   backdrop-filter: blur(6px);
 }
 
+.card-bottom-badge {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 2;
+  pointer-events: none;
+  background: rgba(8, 11, 19, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: 8px;
+  backdrop-filter: blur(8px);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
 .card-body {
   padding: 1rem;
   display: flex;
@@ -889,19 +908,19 @@ body {
 }
 
 /* ==========================================================================
-   Video Player Modal
+   Anime Info Panel Modal (Trailer -> Info & Cast -> Seasons -> Episodes)
    ========================================================================== */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(4, 7, 14, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   z-index: 200;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.5rem;
+  padding: 1.25rem;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.3s ease;
@@ -912,65 +931,158 @@ body {
   pointer-events: auto;
 }
 
-.modal-window {
+.modal-window.info-panel-modal {
   width: 100%;
-  max-width: 900px;
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid var(--glass-border);
+  max-width: 980px;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  background: rgba(12, 18, 34, 0.88);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 24px;
   overflow: hidden;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-  transform: scale(0.95);
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.8), 0 0 35px rgba(139, 92, 246, 0.18);
+  transform: scale(0.95) translateY(10px);
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.modal-backdrop.open .modal-window {
-  transform: scale(1);
+.modal-backdrop.open .modal-window.info-panel-modal {
+  transform: scale(1) translateY(0);
 }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 1.2rem 1.6rem;
+  padding: 1rem 1.5rem;
   border-bottom: 1px solid var(--glass-border);
+  background: rgba(10, 15, 28, 0.72);
+  flex-shrink: 0;
 }
 
 .player-anime-info {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.85rem;
+  min-width: 0;
 }
 
 .player-anime-info h3 {
-  font-size: 1.15rem;
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
   font-weight: 700;
+  line-height: 1.2;
+}
+
+.modal-subtitle {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
 }
 
 .modal-close {
   background: rgba(255, 255, 255, 0.08);
-  border: none;
+  border: 1px solid var(--glass-border);
   color: var(--text-secondary);
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
   transition: var(--transition-fluid);
 }
 
 .modal-close:hover {
-  background: rgba(239, 68, 68, 0.2);
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.45);
   color: #f87171;
+  transform: rotate(90deg);
+}
+
+.info-modal-scroll {
+  overflow-y: auto;
+  padding: 1.4rem 1.6rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  scroll-behavior: smooth;
+}
+
+.info-modal-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.info-modal-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.info-modal-scroll::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.4);
+  border-radius: 99px;
+}
+
+.info-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.section-bar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.section-bar-title i {
+  color: var(--accent-secondary);
+}
+
+.trailer-ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #fca5a5;
+  text-decoration: none;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  padding: 0.32rem 0.75rem;
+  border-radius: 99px;
+  transition: var(--transition-fluid);
+}
+
+.trailer-ext-link:hover {
+  background: #ef4444;
+  color: #fff;
 }
 
 .video-container {
   position: relative;
   width: 100%;
-  padding-top: 56.25%; /* 16:9 Aspect Ratio */
-  background: #000;
+  padding-top: 56.25%;
+  background: #04070e;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
 }
 
 .video-container iframe {
@@ -982,57 +1094,385 @@ body {
   border: none;
 }
 
-.modal-footer {
-  padding: 1.2rem 1.6rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  background: rgba(10, 15, 28, 0.6);
+/* Info Overview (Poster + Meta + Genres + Summary) */
+.anime-details-section {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  padding: 1.35rem;
+  gap: 1.35rem;
 }
 
-.episode-selection, .server-selection {
+.info-overview {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: 1.4rem;
+  align-items: start;
+}
+
+.info-poster-box {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+  aspect-ratio: 2 / 3;
+  background: #111827;
+}
+
+.info-poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.info-meta-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.info-stats-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.info-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--glass-border);
+  padding: 0.35rem 0.75rem;
+  border-radius: 10px;
+}
+
+.info-stat-pill i {
+  color: var(--accent-primary);
+}
+
+.info-stat-pill.star i {
+  color: #facc15;
+}
+
+.info-genres-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.info-genre-chip {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.16);
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  padding: 0.25rem 0.65rem;
+  border-radius: 99px;
+}
+
+.info-summary-block h4 {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-bottom: 0.4rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.info-summary-text {
+  font-size: 0.9rem;
+  line-height: 1.65;
+  color: #cbd5e1;
+  white-space: pre-line;
+}
+
+/* Cast & Characters */
+.info-cast-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--glass-border);
+}
+
+.cast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.75rem;
+}
+
+.cast-card {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  flex-wrap: wrap;
+  padding: 0.55rem 0.7rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--glass-border);
+  transition: var(--transition-fluid);
 }
 
-.ep-label, .server-label {
-  font-size: 0.85rem;
-  font-weight: 600;
+.cast-card:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(139, 92, 246, 0.35);
+}
+
+.cast-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #1e293b;
+}
+
+.cast-meta {
+  min-width: 0;
+}
+
+.cast-char-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cast-va-name {
+  font-size: 0.74rem;
   color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cast-role-tag {
+  font-size: 0.66rem;
+  color: #38bdf8;
+  font-weight: 600;
+}
+
+/* Season Selector Bar (Small Season Icon & Changeable Option) */
+.season-selector-section {
+  background: rgba(139, 92, 246, 0.08);
+  border: 1px solid rgba(139, 92, 246, 0.25);
+  border-radius: 16px;
+  padding: 1rem 1.2rem;
+  gap: 0.85rem;
+}
+
+.season-bar {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-}
-
-.ep-chips, .server-selection {
-  display: flex;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 1rem;
   flex-wrap: wrap;
 }
 
-.ep-chip, .server-btn {
+.season-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.season-icon-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #8b5cf6, #06b6d4);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.88rem;
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.45);
+}
+
+.season-bar-label {
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.season-count-pill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #a5b4fc;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--glass-border);
+  padding: 0.2rem 0.6rem;
+  border-radius: 99px;
+}
+
+.season-select-wrap {
+  position: relative;
+}
+
+.season-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-family: var(--font-primary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.48rem 2.2rem 0.48rem 0.85rem;
+  cursor: pointer;
+  outline: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23c4b5fd'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 1rem;
+  transition: var(--transition-fluid);
+}
+
+.season-select:hover,
+.season-select:focus {
+  border-color: var(--accent-secondary);
+  box-shadow: 0 0 14px rgba(6, 182, 212, 0.3);
+}
+
+.season-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.season-pill-btn {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--glass-border);
-  color: var(--text-primary);
-  padding: 0.35rem 0.8rem;
-  border-radius: 8px;
-  font-size: 0.8rem;
+  color: var(--text-secondary);
+  padding: 0.35rem 0.78rem;
+  border-radius: 10px;
+  font-family: var(--font-primary);
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
   transition: var(--transition-fluid);
 }
 
-.ep-chip:hover, .server-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
+.season-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
 }
 
-.ep-chip.active, .server-btn.active {
-  background: var(--accent-primary);
-  border-color: var(--accent-primary);
+.season-pill-btn.active {
+  background: linear-gradient(135deg, #8b5cf6, #6366f1);
+  border-color: transparent;
   color: #fff;
-  box-shadow: 0 0 10px rgba(139, 92, 246, 0.5);
+  box-shadow: 0 4px 14px rgba(139, 92, 246, 0.45);
+}
+
+/* Serial Episodes List */
+.ep-total-pill {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.25rem 0.7rem;
+  border-radius: 99px;
+}
+
+.episodes-serial-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.episode-row {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 1rem;
+  padding: 0.95rem 1.1rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--glass-border);
+  cursor: pointer;
+  transition: var(--transition-fluid);
+  align-items: start;
+}
+
+.episode-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(139, 92, 246, 0.4);
+  transform: translateX(4px);
+}
+
+.episode-row.active {
+  background: rgba(139, 92, 246, 0.14);
+  border-color: rgba(139, 92, 246, 0.6);
+  box-shadow: 0 0 20px rgba(139, 92, 246, 0.2);
+}
+
+.episode-num-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0.55rem 0.4rem;
+  border-radius: 12px;
+  background: rgba(139, 92, 246, 0.18);
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  color: #ddd6fe;
+  font-family: var(--font-heading);
+}
+
+.episode-num-badge .ep-prefix {
+  font-size: 0.65rem;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #a5b4fc;
+}
+
+.episode-num-badge .ep-val {
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.episode-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.episode-top-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.episode-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.episode-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.episode-synopsis {
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: #cbd5e1;
 }
 
 /* ==========================================================================
@@ -1165,5 +1605,24 @@ body {
   .anime-grid {
     grid-template-columns: repeat(2, 1fr);
     gap: 1rem;
+  }
+  .modal-backdrop {
+    padding: 0.65rem;
+  }
+  .info-modal-scroll {
+    padding: 1rem 1rem 1.5rem;
+    gap: 1.25rem;
+  }
+  .info-overview {
+    grid-template-columns: 1fr;
+  }
+  .info-poster-box {
+    max-width: 180px;
+    margin: 0 auto;
+  }
+  .episode-row {
+    grid-template-columns: 58px 1fr;
+    gap: 0.75rem;
+    padding: 0.8rem;
   }
 }
