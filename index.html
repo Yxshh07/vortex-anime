@@ -37,6 +37,9 @@
           <input type="text" id="searchInput" placeholder="Search anime by title, cast, or genre..." />
           <button id="clearSearchBtn" class="clear-btn" title="Clear search"><i class="fa-solid fa-xmark"></i></button>
         </div>
+        <button id="websiteSettingsBtn" class="header-settings-btn" title="Website Settings &amp; Official Auto-Sync" aria-label="Open Website Settings">
+          <i class="fa-solid fa-gear"></i>
+        </button>
       </div>
 
       <!-- Direct Contact & Social Links -->
@@ -177,6 +180,9 @@
           <button class="chip active" data-sort="popular">Popular</button>
           <button class="chip" data-sort="rating">Top Rated</button>
           <button class="chip" data-sort="latest">Latest</button>
+          <button class="chip chip-free-yt" id="freeYouTubeFilterChip" title="Show anime with free full episodes playable directly in the site">
+            <i class="fa-brands fa-youtube"></i> Free Streams
+          </button>
         </div>
       </div>
 
@@ -210,19 +216,152 @@
       </div>
 
       <div class="info-modal-scroll" id="infoModalScroll">
-        <!-- 1. Official Trailer (First Thing) -->
+        <!-- 1. Independent Video Player (Trailer & Free Episode Playback inside the website) -->
         <section class="info-section trailer-section">
           <div class="section-bar">
             <div class="section-bar-title">
               <i class="fa-solid fa-clapperboard"></i>
-              <span>Official Trailer</span>
+              <span id="playerModeLabel">Official Trailer</span>
+              <span id="playerFreeBadge" class="badge free-yt-badge" style="display: none;">
+                <i class="fa-brands fa-youtube"></i> Free Official Stream
+              </span>
             </div>
-            <a id="trailerYoutubeLink" href="#" target="_blank" rel="noopener noreferrer" class="trailer-ext-link">
-              <i class="fa-brands fa-youtube"></i> Watch on YouTube
-            </a>
+            <div class="player-source-switch" id="playerSourceSwitch">
+              <button type="button" class="source-pill active" id="switchTrailerBtn" onclick="switchPlayerMode('trailer')">
+                <i class="fa-solid fa-film"></i> Official Trailer
+              </button>
+              <button type="button" class="source-pill" id="switchEpisodeBtn" onclick="switchPlayerMode('episode')" style="display: none;">
+                <i class="fa-solid fa-circle-play"></i> Watch Free Episode
+              </button>
+            </div>
           </div>
-          <div class="video-container">
-            <iframe id="trailerFrame" src="" title="Official Anime Trailer" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>
+
+          <!-- Independent VortexPlayer Shell -->
+          <div class="vortex-player-shell" id="vortexPlayerShell">
+            <div class="vortex-player-viewport" id="vortexPlayerViewport">
+              <!-- YouTube IFrame API Host (controls hidden; driven by VortexPlayer) -->
+              <div id="ytPlayerMount" class="yt-player-mount"></div>
+
+              <!-- HTML5 Independent Video Fallback (used for direct MP4/local streams) -->
+              <video id="nativeVideoPlayer" class="native-video-el" playsinline preload="metadata" style="display: none;"></video>
+
+              <!-- Click-to-play / pause surface -->
+              <div class="player-click-surface" id="playerClickSurface" onclick="togglePlayerPlay()"></div>
+
+              <!-- Center Play/Pause Overlay -->
+              <button type="button" class="player-center-btn" id="playerCenterBtn" onclick="togglePlayerPlay()" aria-label="Play or Pause">
+                <i class="fa-solid fa-play"></i>
+              </button>
+
+              <!-- Subtitles / CC Overlay -->
+              <div class="player-subtitles-overlay" id="playerSubtitlesOverlay" style="display: none;">
+                <span id="playerSubtitleText">Subtitles Active • English (CC)</span>
+              </div>
+
+              <!-- Floating Skip Intro Pill -->
+              <button type="button" class="skip-intro-btn" id="skipIntroBtn" onclick="skipIntro()" title="Skip 85 seconds">
+                Skip Intro <i class="fa-solid fa-forward-fast"></i>
+              </button>
+
+              <!-- In-Player Settings Gear Popover -->
+              <div class="player-settings-popover" id="playerSettingsPopover">
+                <div class="ps-header">
+                  <span><i class="fa-solid fa-sliders"></i> Player Settings</span>
+                  <button type="button" class="ps-close" onclick="togglePlayerSettings(false)"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="ps-row">
+                  <label for="psSpeedSelect"><i class="fa-solid fa-gauge-high"></i> Speed</label>
+                  <select id="psSpeedSelect" class="ps-select">
+                    <option value="0.5">0.5x</option>
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x (Normal)</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2.0x</option>
+                  </select>
+                </div>
+                <div class="ps-row">
+                  <label for="psQualitySelect"><i class="fa-solid fa-high-definition"></i> Quality</label>
+                  <select id="psQualitySelect" class="ps-select">
+                    <option value="default" selected>Auto</option>
+                    <option value="hd1080">1080p HD</option>
+                    <option value="hd720">720p HD</option>
+                    <option value="large">480p SD</option>
+                    <option value="medium">360p</option>
+                  </select>
+                </div>
+                <div class="ps-row">
+                  <label for="psAudioSelect"><i class="fa-solid fa-closed-captioning"></i> Audio / Track</label>
+                  <select id="psAudioSelect" class="ps-select">
+                    <option value="sub">Japanese (Eng Sub)</option>
+                    <option value="dub">English (Dub)</option>
+                    <option value="off">Subtitles Off</option>
+                  </select>
+                </div>
+                <div class="ps-row ps-toggle-row">
+                  <span><i class="fa-solid fa-forward-step"></i> Auto-Play Next</span>
+                  <input type="checkbox" id="psAutoNextToggle" checked />
+                </div>
+                <div class="ps-row ps-toggle-row">
+                  <span><i class="fa-solid fa-wand-magic-sparkles"></i> Ambient Glow</span>
+                  <input type="checkbox" id="psGlowToggle" checked />
+                </div>
+              </div>
+            </div>
+
+            <!-- Independent Player Controls Bar -->
+            <div class="vortex-player-controls">
+              <div class="vp-progress-wrap" id="vpProgressWrap" onclick="seekFromProgressBar(event)">
+                <div class="vp-progress-track">
+                  <div class="vp-progress-buffered" id="vpBufferedBar"></div>
+                  <div class="vp-progress-fill" id="vpProgressFill"></div>
+                </div>
+                <input type="range" id="vpSeekSlider" class="vp-seek-input" min="0" max="100" value="0" step="0.1" aria-label="Seek video" />
+              </div>
+
+              <div class="vp-controls-row">
+                <div class="vp-controls-left">
+                  <button type="button" class="vp-btn" id="vpPlayBtn" onclick="togglePlayerPlay()" title="Play / Pause (Space)">
+                    <i class="fa-solid fa-play"></i>
+                  </button>
+                  <button type="button" class="vp-btn" id="vpPrevEpBtn" onclick="playAdjacentEpisode(-1)" title="Previous Episode">
+                    <i class="fa-solid fa-backward-step"></i>
+                  </button>
+                  <button type="button" class="vp-btn" id="vpNextEpBtn" onclick="playAdjacentEpisode(1)" title="Next Episode">
+                    <i class="fa-solid fa-forward-step"></i>
+                  </button>
+                  <button type="button" class="vp-btn" onclick="seekRelative(-10)" title="Rewind 10s">
+                    <i class="fa-solid fa-rotate-left"></i>
+                  </button>
+                  <button type="button" class="vp-btn" onclick="seekRelative(10)" title="Forward 10s">
+                    <i class="fa-solid fa-rotate-right"></i>
+                  </button>
+                  <div class="vp-volume-group">
+                    <button type="button" class="vp-btn" id="vpMuteBtn" onclick="togglePlayerMute()" title="Mute / Unmute (M)">
+                      <i class="fa-solid fa-volume-high"></i>
+                    </button>
+                    <input type="range" id="vpVolumeSlider" class="vp-volume-slider" min="0" max="100" value="85" aria-label="Volume" />
+                  </div>
+                  <span class="vp-time-display" id="vpTimeDisplay">00:00 / 00:00</span>
+                </div>
+
+                <div class="vp-controls-right">
+                  <span class="vp-now-playing" id="vpNowPlayingTag">Trailer</span>
+                  <button type="button" class="vp-btn" id="vpSubtitleBtn" onclick="togglePlayerSubtitles()" title="Subtitles / CC">
+                    <i class="fa-regular fa-closed-captioning"></i>
+                  </button>
+                  <button type="button" class="vp-btn" id="vpSettingsBtn" onclick="togglePlayerSettings()" title="Player Settings">
+                    <i class="fa-solid fa-gear"></i>
+                  </button>
+                  <button type="button" class="vp-btn" id="vpTheaterBtn" onclick="toggleTheaterMode()" title="Theater Mode">
+                    <i class="fa-solid fa-tv"></i>
+                  </button>
+                  <button type="button" class="vp-btn" id="vpFullscreenBtn" onclick="togglePlayerFullscreen()" title="Fullscreen (F)">
+                    <i class="fa-solid fa-expand"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -297,6 +436,136 @@
     </div>
   </div>
 
+  <!-- Website Settings & Official Auto-Sync Modal -->
+  <div id="settingsModal" class="modal-backdrop" onclick="closeSettingsOnBackdrop(event)">
+    <div class="modal-window settings-modal glass-card" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+      <div class="modal-header">
+        <div class="player-anime-info">
+          <span class="season-icon-badge"><i class="fa-solid fa-gear"></i></span>
+          <div>
+            <h3 id="settingsModalTitle">VortexAnime Settings &amp; Automation</h3>
+            <span class="modal-subtitle">Theme preferences, independent player defaults &amp; official auto-import</span>
+          </div>
+        </div>
+        <button class="modal-close" onclick="closeSettingsModal()" title="Close Settings">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="settings-tabs">
+        <button type="button" class="settings-tab-btn active" data-tab="automation" onclick="switchSettingsTab('automation')">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Auto-Add &amp; Sync Workflow
+        </button>
+        <button type="button" class="settings-tab-btn" data-tab="preferences" onclick="switchSettingsTab('preferences')">
+          <i class="fa-solid fa-sliders"></i> Site &amp; Player Settings
+        </button>
+      </div>
+
+      <div class="settings-body">
+        <!-- Automation Tab -->
+        <div id="settingsTabAutomation" class="settings-tab-panel active">
+          <div class="auto-card">
+            <div class="auto-card-header">
+              <h4><i class="fa-solid fa-robot"></i> Auto-Add Anime from Official Sources</h4>
+              <span class="badge quality">AniList + TVMaze + YouTube</span>
+            </div>
+            <p class="auto-desc">
+              Enter any anime title, AniList link, or Crunchyroll/YouTube show name. VortexAnime automatically fetches its official poster, trailer, summary, cast, exact seasons, and serial episode synopses.
+            </p>
+            <div class="auto-form-grid">
+              <div class="auto-field">
+                <label for="autoAnimeTitleInput">Anime Title or AniList URL</label>
+                <input type="text" id="autoAnimeTitleInput" class="glass-input" placeholder="e.g. Tokyo Revengers, One Punch Man, Dandadan..." />
+              </div>
+              <div class="auto-field">
+                <label for="autoYoutubeUrlInput">Optional: Free Official YouTube Video / Playlist URL</label>
+                <input type="text" id="autoYoutubeUrlInput" class="glass-input" placeholder="e.g. https://www.youtube.com/playlist?list=PL..." />
+              </div>
+            </div>
+            <div class="auto-actions-row">
+              <button type="button" class="btn btn-primary" id="autoImportBtn" onclick="runAutoImportAnime()">
+                <i class="fa-solid fa-cloud-arrow-down"></i> Auto-Fetch &amp; Add Anime
+              </button>
+              <button type="button" class="btn btn-glass" id="syncFreeYoutubeBtn" onclick="syncOfficialFreeYouTubeCatalog()">
+                <i class="fa-brands fa-youtube"></i> Sync Free YouTube Catalog
+              </button>
+            </div>
+            <div id="autoSyncStatus" class="auto-sync-status" style="display: none;"></div>
+          </div>
+
+          <div class="auto-card">
+            <div class="auto-card-header">
+              <h4><i class="fa-solid fa-code-branch"></i> Automated Background Workflow</h4>
+              <span class="badge sub-dub">GitHub Actions Cron</span>
+            </div>
+            <p class="auto-desc">
+              A scheduled GitHub Actions workflow (<code>.github/workflows/auto-sync-anime.yml</code> + <code>scripts/auto_sync.py</code>) automatically syncs trending official anime &amp; free Muse Asia / Ani-One YouTube episodes every week without manual editing.
+            </p>
+            <div class="auto-actions-row">
+              <button type="button" class="btn btn-glass" onclick="exportAnimeDataJs()">
+                <i class="fa-solid fa-file-arrow-down"></i> Export Updated anime-data.js
+              </button>
+              <button type="button" class="btn btn-reset-inline" onclick="clearCustomImportedAnime()">
+                <i class="fa-solid fa-trash-can"></i> Clear Browser-Added Anime
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Preferences Tab -->
+        <div id="settingsTabPreferences" class="settings-tab-panel">
+          <div class="pref-list">
+            <div class="pref-item">
+              <div>
+                <h5>Ambient Fluid Background Graphics</h5>
+                <p>Toggle floating translucent violet &amp; cyan background glow blobs.</p>
+              </div>
+              <input type="checkbox" id="prefFluidGlow" checked />
+            </div>
+            <div class="pref-item">
+              <div>
+                <h5>Theme Transparency Mode</h5>
+                <p>Adjust frosted-glass blur and card opacity for comfortable viewing.</p>
+              </div>
+              <select id="prefTransparency" class="ps-select">
+                <option value="comfy" selected>Comfy Glass (Default)</option>
+                <option value="ultra">Ultra Transparent</option>
+                <option value="deep">Deep Contrast</option>
+              </select>
+            </div>
+            <div class="pref-item">
+              <div>
+                <h5>Default Audio / Language Filter</h5>
+                <p>Automatically apply your preferred language when loading the site.</p>
+              </div>
+              <select id="prefDefaultLanguage" class="ps-select">
+                <option value="all" selected>All Languages</option>
+                <option value="Japanese (Sub)">Japanese (Subtitled)</option>
+                <option value="English (Dub)">English (Dub)</option>
+                <option value="Hindi (Dub)">Hindi (Dubbed)</option>
+                <option value="Dual Audio">Dual Audio</option>
+              </select>
+            </div>
+            <div class="pref-item">
+              <div>
+                <h5>Auto-Play Next Episode</h5>
+                <p>Automatically advance to the next serial episode in the independent player.</p>
+              </div>
+              <input type="checkbox" id="prefAutoNext" checked />
+            </div>
+            <div class="pref-item">
+              <div>
+                <h5>Show Subtitles Overlay by Default</h5>
+                <p>Enable episode subtitle/CC bar inside the independent video player.</p>
+              </div>
+              <input type="checkbox" id="prefSubtitlesDefault" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast glass-card">
     <i class="fa-solid fa-circle-check toast-icon"></i>
@@ -322,11 +591,12 @@
       </div>
       <div class="footer-right">
         <p>&copy; 2026 VortexAnime. Designed with fluid transparent aesthetics.</p>
-        <span class="disclaimer">Official anime metadata powered by AniList &amp; TVMaze.</span>
+        <span class="disclaimer">Official anime metadata powered by AniList, TVMaze &amp; Official YouTube Channels.</span>
       </div>
     </div>
   </footer>
 
+  <script src="https://www.youtube.com/iframe_api"></script>
   <script src="anime-data.js"></script>
   <script src="script.js"></script>
 </body>

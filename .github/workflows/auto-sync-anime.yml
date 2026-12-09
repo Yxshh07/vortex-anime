@@ -1,0 +1,75 @@
+name: Auto-Sync Official Anime Catalog
+
+on:
+  schedule:
+    # Runs automatically every Monday at 06:00 UTC
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      anime_title:
+        description: 'Optional: Specific anime title to auto-fetch and add'
+        required: false
+        default: ''
+      youtube_playlist_id:
+        description: 'Optional: Official YouTube Playlist ID (e.g. PLwLSw1_eDZl...)'
+        required: false
+        default: ''
+      youtube_video_id:
+        description: 'Optional: Official YouTube Video ID'
+        required: false
+        default: ''
+      sync_trending:
+        description: 'Sync trending official anime from AniList'
+        type: boolean
+        default: true
+      sync_youtube:
+        description: 'Sync free anime from official YouTube channels (Muse Asia / Ani-One)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  sync-anime:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run VortexAnime Official Auto-Sync
+        run: |
+          ARGS="--data-file anime-data.js"
+          if [ -n "${{ github.event.inputs.anime_title }}" ]; then
+            ARGS="$ARGS --title \"${{ github.event.inputs.anime_title }}\""
+          fi
+          if [ -n "${{ github.event.inputs.youtube_playlist_id }}" ]; then
+            ARGS="$ARGS --youtube-playlist \"${{ github.event.inputs.youtube_playlist_id }}\""
+          fi
+          if [ -n "${{ github.event.inputs.youtube_video_id }}" ]; then
+            ARGS="$ARGS --youtube-video \"${{ github.event.inputs.youtube_video_id }}\""
+          fi
+          if [ "${{ github.event.inputs.sync_trending || 'true' }}" = "true" ]; then
+            ARGS="$ARGS --sync-trending"
+          fi
+          if [ "${{ github.event.inputs.sync_youtube || 'true' }}" = "true" ]; then
+            ARGS="$ARGS --sync-youtube"
+          fi
+          eval python scripts/auto_sync.py $ARGS
+
+      - name: Commit and push updated anime catalog
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet anime-data.js; then
+            echo "No new anime changes to commit."
+          else
+            git add anime-data.js
+            git commit -m "chore(auto-sync): update official anime catalog"
+            git push
+          fi
