@@ -489,9 +489,17 @@
                 <i class="fa-solid fa-puzzle-piece"></i>
                 <span id="addonStreamsLabel">Extension &amp; Addon Streams</span>
               </span>
-              <button type="button" class="btn-link-muted" onclick="openExtensionsSettings()">
-                <i class="fa-solid fa-plus"></i> Manage Addons
-              </button>
+              <div class="addon-selector-controls">
+                <select id="activeAddonSelect" class="season-select addon-select" aria-label="Select specific addon or extension" onchange="onAddonSelectorChange()">
+                  <option value="all">All Installed Addons &amp; Sources</option>
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" onclick="retryEpisodeWithSelectedAddon()">
+                  <i class="fa-solid fa-play"></i> Stream Selected
+                </button>
+                <button type="button" class="btn-link-muted" onclick="openExtensionsSettings()">
+                  <i class="fa-solid fa-plus"></i> Manage Addons
+                </button>
+              </div>
             </div>
             <div class="addon-streams-list" id="addonStreamsList"></div>
           </div>

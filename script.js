@@ -176,6 +176,7 @@ const psGlowToggle = document.getElementById("psGlowToggle");
 const addonStreamsBar = document.getElementById("addonStreamsBar");
 const addonStreamsLabel = document.getElementById("addonStreamsLabel");
 const addonStreamsList = document.getElementById("addonStreamsList");
+const activeAddonSelect = document.getElementById("activeAddonSelect");
 
 // Settings Modal Elements
 const websiteSettingsBtn = document.getElementById("websiteSettingsBtn");
@@ -1804,10 +1805,11 @@ function openAnimeInfo(animeId, resumeHistoryItem = null) {
   failedStreamUids = new Set();
   if (addonStreamsBar) addonStreamsBar.style.display = "none";
 
-  // 1. Setup Player Mode
+  // 1. Setup Player Mode & Populate Specific Addon Selector
   const hasFree = Boolean(anime.freeYouTube);
-  const hasAddons = Boolean(window.VortexExtensions && window.VortexExtensions.hasStreamProviders());
-  switchEpisodeBtn.style.display = hasFree || hasAddons ? "inline-flex" : "none";
+  const hasAnyAddons = Boolean(window.VortexExtensions && window.VortexExtensions.hasAnyInstalledExtensions());
+  populateAddonSelector(anime);
+  switchEpisodeBtn.style.display = hasFree || hasAnyAddons ? "inline-flex" : "none";
   switchEpisodeBtn.innerHTML = hasFree
     ? `<i class="fa-solid fa-circle-play"></i> Watch Free Episode`
     : `<i class="fa-solid fa-circle-play"></i> Watch via Addons`;
@@ -1820,8 +1822,8 @@ function openAnimeInfo(animeId, resumeHistoryItem = null) {
     playStreamUrl(saved.subUrl || saved.dubUrl, "Saved Stream", resumeHistoryItem.currentTime);
   } else {
     switchPlayerMode("trailer");
-    if (hasAddons) {
-      // Pre-search Episode 1 streams from installed Stremio / CloudStream addons right on open
+    if (hasAnyAddons) {
+      // Pre-search Episode 1 streams and show Specific Addon Selector immediately on open
       resolveAndPlayEpisodeStreams(anime, activeSeasonNumber, 1, 0, false);
     }
   }
@@ -2447,6 +2449,32 @@ function selectSeason(seasonNumber, highlightEp = null) {
 // Core Episode Stream Playback via Stremio Addons, CloudStream Extensions,
 // Free Official YouTube & Saved Links (Race-Safe & Non-Repeating Error Logic)
 // ==========================================================================
+function populateAddonSelector(anime) {
+  if (!activeAddonSelect || !window.VortexExtensions) return;
+  const prevVal = activeAddonSelect.value || "all";
+  const opts = window.VortexExtensions.getSelectableSources(anime, savedLinksMap);
+  activeAddonSelect.innerHTML = opts
+    .map((o) => `<option value="${escapeHtml(o.uid)}">${escapeHtml(o.label)}</option>`)
+    .join("");
+  if (opts.some((o) => o.uid === prevVal)) {
+    activeAddonSelect.value = prevVal;
+  } else {
+    activeAddonSelect.value = "all";
+  }
+}
+
+function onAddonSelectorChange() {
+  if (!activeAnime) return;
+  const targetEp = activeEpisodeNumber || 1;
+  resolveAndPlayEpisodeStreams(activeAnime, activeSeasonNumber, targetEp, 0, true);
+}
+
+function retryEpisodeWithSelectedAddon() {
+  if (!activeAnime) return;
+  const targetEp = activeEpisodeNumber || 1;
+  resolveAndPlayEpisodeStreams(activeAnime, activeSeasonNumber, targetEp, 0, true);
+}
+
 function selectEpisode(epNumber) {
   activeEpisodeNumber = epNumber;
   document.querySelectorAll(".episode-row").forEach((row) => {
@@ -2474,12 +2502,13 @@ async function resolveAndPlayEpisodeStreams(anime, seasonNumber, epNumber, resum
   const ep = season && season.episodes.find((item) => item.number === epNumber);
   const epLabel = `S${seasonNumber} • EP ${String(epNumber).padStart(2, "0")}`;
   const epTitle = ep ? `: ${ep.title}` : "";
+  const chosenAddonUid = activeAddonSelect ? activeAddonSelect.value : "all";
 
   if (autoPlay) vpNowPlayingTag.textContent = epLabel;
   if (addonStreamsBar) {
     addonStreamsBar.style.display = "flex";
-    addonStreamsLabel.textContent = `Searching addons for ${epLabel}...`;
-    addonStreamsList.innerHTML = `<span class="auto-desc"><i class="fa-solid fa-spinner fa-spin"></i> Checking installed Stremio / CloudStream addons...</span>`;
+    addonStreamsLabel.textContent = `Searching ${chosenAddonUid === "all" ? "addons" : "selected addon"} for ${epLabel}...`;
+    addonStreamsList.innerHTML = `<span class="auto-desc"><i class="fa-solid fa-spinner fa-spin"></i> Checking selected Stremio / CloudStream sources...</span>`;
   }
 
   try {
@@ -2489,7 +2518,8 @@ async function resolveAndPlayEpisodeStreams(anime, seasonNumber, epNumber, resum
           seasonNumber,
           epNumber,
           savedLinksMap,
-          activeStreamAbortController.signal
+          activeStreamAbortController.signal,
+          chosenAddonUid
         )
       : { streams: [], diagnostics: [] };
 
@@ -2775,7 +2805,7 @@ function renderInstalledExtensions() {
   }
 
   installedExtensionsList.innerHTML = list
-    .map((ext) => {
+    .map((ext, extIdx) => {
       const kindLabel =
         ext.kind === "stremio"
           ? "Stremio Addon"
@@ -2786,24 +2816,112 @@ function renderInstalledExtensions() {
         ext.kind === "stremio"
           ? `Resources: ${(ext.resources || []).join(", ")} • Types: ${(ext.types || []).join(", ")}`
           : ext.description || "";
+      const browseBtn =
+        ext.kind === "cloudstream-repo" && (ext.plugins?.length || 0) > 0
+          ? `<button type="button" class="btn btn-glass btn-sm" onclick="toggleRepoPluginsDrawer(${extIdx})">
+               <i class="fa-solid fa-list"></i> Browse Plugins (${ext.plugins.length})
+             </button>`
+          : "";
+      const drawerHtml =
+        ext.kind === "cloudstream-repo" && (ext.plugins?.length || 0) > 0
+          ? `<div id="repoDrawer_${extIdx}" class="repo-plugins-drawer" style="display: none;">
+               <input type="text" class="glass-input pml-input" placeholder="Filter ${ext.plugins.length} plugins by name, language, or type..." oninput="filterRepoPlugins(${extIdx}, this.value)" />
+               <div id="repoPluginsList_${extIdx}" class="repo-plugins-list">${renderRepoPluginRows(ext, "")}</div>
+             </div>`
+          : "";
+
       return `
-      <div class="saved-link-row">
-        <div class="saved-link-info">
-          <h5>${escapeHtml(ext.name)} <span class="ext-kind-pill">${escapeHtml(kindLabel)}</span></h5>
-          <p>${escapeHtml(detail)}</p>
+      <div class="saved-link-row" style="flex-direction: column; align-items: stretch;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem;">
+          <div class="saved-link-info">
+            <h5>${escapeHtml(ext.name)} <span class="ext-kind-pill">${escapeHtml(kindLabel)}</span></h5>
+            <p>${escapeHtml(detail)}</p>
+          </div>
+          <div class="saved-link-actions">
+            ${browseBtn}
+            <button type="button" class="btn btn-glass btn-sm" data-uid="${escapeHtml(ext.uid)}" onclick="toggleExtensionItem(this.dataset.uid)">
+              ${ext.enabled ? "Enabled" : "Disabled"}
+            </button>
+            <button type="button" class="btn btn-reset-inline btn-sm" data-uid="${escapeHtml(ext.uid)}" onclick="removeExtensionItem(this.dataset.uid)">
+              <i class="fa-solid fa-trash"></i>
+            </button>
+          </div>
         </div>
-        <div class="saved-link-actions">
-          <button type="button" class="btn btn-glass btn-sm" data-uid="${escapeHtml(ext.uid)}" onclick="toggleExtensionItem(this.dataset.uid)">
-            ${ext.enabled ? "Enabled" : "Disabled"}
-          </button>
-          <button type="button" class="btn btn-reset-inline btn-sm" data-uid="${escapeHtml(ext.uid)}" onclick="removeExtensionItem(this.dataset.uid)">
-            <i class="fa-solid fa-trash"></i>
-          </button>
-        </div>
+        ${drawerHtml}
       </div>
     `;
     })
     .join("");
+}
+
+function renderRepoPluginRows(ext, filterQuery) {
+  const q = (filterQuery || "").toLowerCase().trim();
+  const plugins = (ext.plugins || []).filter(
+    (p) =>
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      (p.description || "").toLowerCase().includes(q) ||
+      (p.lang || "").toLowerCase().includes(q) ||
+      (p.tvTypes || []).join(" ").toLowerCase().includes(q)
+  );
+  if (!plugins.length) return `<p class="auto-desc">No matching plugins in repository.</p>`;
+  return plugins
+    .slice(0, 50)
+    .map((p) => {
+      const typesStr = (p.tvTypes || []).join(", ") || "Media";
+      const badge = p.isAndroidCs3 ? ".cs3 Android" : "Web";
+      const iconHtml = p.iconUrl
+        ? `<img src="${escapeHtml(p.iconUrl)}" alt="" class="repo-plugin-icon" loading="lazy" />`
+        : `<span class="repo-plugin-icon" style="display:flex;align-items:center;justify-content:center;"><i class="fa-solid fa-plug"></i></span>`;
+      const pluginUid = `csplugin:${ext.uid}::${p.name}`;
+      return `
+      <div class="repo-plugin-row">
+        ${iconHtml}
+        <div class="repo-plugin-meta">
+          <strong>${escapeHtml(p.name)} <span class="ext-kind-pill">${escapeHtml(p.lang || "en")} • ${escapeHtml(badge)}</span></strong>
+          <span>${escapeHtml(typesStr)}${p.description ? " — " + escapeHtml(p.description) : ""}</span>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-puid="${escapeHtml(pluginUid)}" onclick="selectPluginForPlayer(this.dataset.puid)">
+          Select
+        </button>
+      </div>
+    `;
+    })
+    .join("");
+}
+
+function toggleRepoPluginsDrawer(extIdx) {
+  const el = document.getElementById(`repoDrawer_${extIdx}`);
+  if (el) el.style.display = el.style.display === "none" ? "flex" : "none";
+}
+
+function filterRepoPlugins(extIdx, query) {
+  const list = window.VortexExtensions.getInstalled();
+  const ext = list[extIdx];
+  const container = document.getElementById(`repoPluginsList_${extIdx}`);
+  if (ext && container) {
+    container.innerHTML = renderRepoPluginRows(ext, query);
+  }
+}
+
+function selectPluginForPlayer(pluginUid) {
+  if (activeAddonSelect) {
+    // Ensure option exists and select it
+    if (!Array.from(activeAddonSelect.options).some((o) => o.value === pluginUid)) {
+      const opt = document.createElement("option");
+      opt.value = pluginUid;
+      opt.textContent = pluginUid.split("::").pop();
+      activeAddonSelect.appendChild(opt);
+    }
+    activeAddonSelect.value = pluginUid;
+  }
+  showToast(`Selected plugin: ${pluginUid.split("::").pop()}`);
+  closeSettingsModal();
+  if (activeAnime) {
+    openAnimeInfo(activeAnime.id);
+  } else if (CATALOG.length) {
+    openAnimeInfo(CATALOG[0].id);
+  }
 }
 
 function toggleExtensionItem(uid) {

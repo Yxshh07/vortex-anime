@@ -12,17 +12,46 @@ const EXTERNAL_IDS_CACHE_KEY = "vortex_external_ids_cache_v1";
 const SAMPLE_CLOUDSTREAM_WEB_EXTENSION = {
   id: "vortex.public.sample",
   name: "Public Sample Streams (CloudStream Web Format)",
-  version: "1.0.0",
+  version: "1.1.0",
   author: "VortexAnime",
   kind: "cloudstream-web",
   supportedTypes: ["anime", "movie", "series"],
-  description: "Example CloudStream-style ExtractorLink provider mapping episodes to direct .mp4 / .m3u8 streams.",
+  description: "Example CloudStream-style ExtractorLink provider mapping episodes to direct .mp4 demo streams.",
   streamsByTitle: {
     "solo leveling": {
       "1:1": [
         {
           source: "Blender Open Demo",
-          name: "1080p MP4 Demo Stream",
+          name: "1080p MP4 Demo (Ep 1)",
+          url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+          quality: "1080p",
+          isM3u8: false
+        }
+      ],
+      "1:2": [
+        {
+          source: "Blender Open Demo",
+          name: "1080p MP4 Demo (Ep 2)",
+          url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
+          quality: "1080p",
+          isM3u8: false
+        }
+      ],
+      "1:3": [
+        {
+          source: "Blender Open Demo",
+          name: "1080p MP4 Demo (Ep 3)",
+          url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
+          quality: "1080p",
+          isM3u8: false
+        }
+      ]
+    },
+    "demon slayer: kimetsu no yaiba": {
+      "1:1": [
+        {
+          source: "Blender Open Demo",
+          name: "1080p MP4 Demo (Ep 1)",
           url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
           quality: "1080p",
           isM3u8: false
@@ -192,7 +221,9 @@ window.VortexExtensions = (() => {
         name: p.name || p.internalName || "Plugin",
         description: p.description || "",
         version: p.version || 1,
-        lang: p.lang || "en",
+        lang: p.language || p.lang || "en",
+        tvTypes: p.tvTypes || [],
+        authors: p.authors || [],
         iconUrl: p.iconUrl || "",
         url: p.url || "",
         manifestUrl: p.manifestUrl || "",
@@ -236,6 +267,47 @@ window.VortexExtensions = (() => {
         e.enabled &&
         ((e.kind === "stremio" && e.resources.includes("stream")) || e.kind === "cloudstream-web")
     );
+  }
+
+  function hasAnyInstalledExtensions() {
+    return getInstalled().some((e) => e.enabled);
+  }
+
+  // Build list of specific selectable addons/extensions/plugins for the player dropdown
+  function getSelectableSources(item, savedLinksMap) {
+    const options = [{ uid: "all", label: "All Installed Addons & Sources" }];
+    if (item?.freeYouTube) {
+      options.push({ uid: "builtin:yt", label: `YouTube Free • ${item.freeYouTube.provider || "Official"}` });
+    }
+    if (item && savedLinksMap?.[item.title.toLowerCase()]) {
+      options.push({ uid: "saved", label: "Saved Offline Link" });
+    }
+
+    const installed = getInstalled().filter((e) => e.enabled);
+    for (const ext of installed) {
+      if (ext.kind === "stremio") {
+        const resNote = ext.resources.includes("stream") ? "Stream" : "Catalog Only";
+        options.push({ uid: ext.uid, label: `Stremio • ${ext.name} (${resNote})` });
+      } else if (ext.kind === "cloudstream-web") {
+        options.push({ uid: ext.uid, label: `CloudStream Web • ${ext.name}` });
+      } else if (ext.kind === "cloudstream-repo") {
+        const plugins = ext.plugins || [];
+        // Prioritize anime/matching tvTypes plugins first, up to 40 in dropdown
+        const sorted = [...plugins].sort((a, b) => {
+          const aMatch = (a.tvTypes || []).some((t) => /anime|movie|tv/i.test(t)) ? 0 : 1;
+          const bMatch = (b.tvTypes || []).some((t) => /anime|movie|tv/i.test(t)) ? 0 : 1;
+          return aMatch - bMatch || a.name.localeCompare(b.name);
+        });
+        sorted.slice(0, 50).forEach((p) => {
+          const tag = p.isAndroidCs3 ? ".cs3 Android" : "Web";
+          options.push({
+            uid: `csplugin:${ext.uid}::${p.name}`,
+            label: `${ext.name} → ${p.name} [${p.lang || "en"}] (${tag})`
+          });
+        });
+      }
+    }
+    return options;
   }
 
   // Resolve IMDb (tt...), Kitsu (season-aware), AniList & MAL IDs so Stremio idPrefixes match accurately
@@ -418,13 +490,49 @@ window.VortexExtensions = (() => {
   }
 
   // Core Unified Stream Resolver (returns { streams, diagnostics })
-  async function resolveStreamsForEpisode(item, seasonNumber, episodeNumber, savedLinksMap, signal) {
+  async function resolveStreamsForEpisode(item, seasonNumber, episodeNumber, savedLinksMap, signal, selectedSourceUid = "all") {
     const streams = [];
     const diagnostics = [];
     const titleKey = item.title.toLowerCase();
+    const wantAll = !selectedSourceUid || selectedSourceUid === "all";
+
+    // Handle explicit selection of a CloudStream .cs3 Android plugin
+    if (selectedSourceUid && selectedSourceUid.startsWith("csplugin:")) {
+      const rest = selectedSourceUid.slice("csplugin:".length);
+      const sepIdx = rest.indexOf("::");
+      const repoUid = sepIdx >= 0 ? rest.slice(0, sepIdx) : "";
+      const pluginName = sepIdx >= 0 ? rest.slice(sepIdx + 2) : rest;
+      const repo = getInstalled().find((e) => e.uid === repoUid);
+      const plugin = repo?.plugins?.find((p) => p.name === pluginName);
+      if (plugin?.manifestUrl || plugin?.streamEndpointTemplate) {
+        // Web-bridged plugin
+        if (plugin.manifestUrl) {
+          const tempAddon = { uid: selectedSourceUid, kind: "stremio", name: plugin.name, baseUrl: normalizeStremioBaseUrl(plugin.manifestUrl), resources: ["stream"], types: ["movie", "series", "anime"], idPrefixes: [] };
+          const ids = await resolveExternalIds(item, seasonNumber, signal);
+          const reqs = buildStremioRequests(item, ids, seasonNumber, episodeNumber, tempAddon);
+          for (const reqInfo of reqs) {
+            const safeVideoId = encodeURIComponent(reqInfo.videoId).replace(/%3A/gi, ":");
+            try {
+              const res = await fetch(`${tempAddon.baseUrl}/stream/${reqInfo.stremioType}/${safeVideoId}.json`, { signal });
+              if (res.ok) {
+                const data = await res.json();
+                (data.streams || []).forEach((s, idx) => {
+                  streams.push({ uid: `${selectedSourceUid}:${idx}`, provider: plugin.name, title: s.title || s.name || `Stream ${idx + 1}`, url: s.url || "", ytId: s.ytId || "", quality: s.name || "HD", ...classifyStreamUrl(s) });
+                });
+              }
+            } catch {}
+          }
+        }
+      } else {
+        diagnostics.push(
+          `${pluginName} (.cs3 Android DEX binary) runs inside the CloudStream Android app and cannot execute natively inside a web browser. Choose a Stremio HTTP addon, CloudStream-Web extension, Free YouTube, or Saved Link.`
+        );
+      }
+      return { streams, diagnostics };
+    }
 
     // 1. Built-in Official Free YouTube Stream (Muse Asia / Official)
-    if (item.freeYouTube) {
+    if (item.freeYouTube && (wantAll || selectedSourceUid === "builtin:yt")) {
       streams.push({
         uid: `builtin:yt:${item.id}:${seasonNumber}:${episodeNumber}`,
         provider: item.freeYouTube.provider || "Official YouTube",
@@ -442,7 +550,7 @@ window.VortexExtensions = (() => {
 
     // 2. User Offline Saved Links
     const saved = savedLinksMap?.[titleKey];
-    if (saved?.subUrl) {
+    if ((wantAll || selectedSourceUid === "saved") && saved?.subUrl) {
       const cls = classifyStreamUrl({ url: saved.subUrl });
       streams.push({
         uid: `saved:sub:${item.id}`,
@@ -453,7 +561,7 @@ window.VortexExtensions = (() => {
         ...cls
       });
     }
-    if (saved?.dubUrl) {
+    if ((wantAll || selectedSourceUid === "saved") && saved?.dubUrl) {
       const cls = classifyStreamUrl({ url: saved.dubUrl });
       streams.push({
         uid: `saved:dub:${item.id}`,
@@ -465,7 +573,9 @@ window.VortexExtensions = (() => {
       });
     }
 
-    const installed = getInstalled().filter((ext) => ext.enabled);
+    const installed = getInstalled().filter(
+      (ext) => ext.enabled && (wantAll || ext.uid === selectedSourceUid)
+    );
     if (!installed.length) {
       return { streams, diagnostics };
     }
@@ -637,6 +747,8 @@ window.VortexExtensions = (() => {
     toggleExtensionEnabled,
     removeExtension,
     hasStreamProviders,
+    hasAnyInstalledExtensions,
+    getSelectableSources,
     resolveStreamsForEpisode,
     searchStremioCatalogs
   };

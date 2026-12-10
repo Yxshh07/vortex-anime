@@ -2750,6 +2750,76 @@ body.theme-deep {
   border-radius: 99px;
 }
 
+.addon-selector-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.addon-select {
+  max-width: 280px;
+  padding: 0.36rem 2rem 0.36rem 0.7rem;
+  font-size: 0.78rem;
+}
+
+.repo-plugins-drawer {
+  margin-top: 0.65rem;
+  padding: 0.75rem;
+  border-radius: 12px;
+  background: rgba(8, 12, 24, 0.7);
+  border: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.repo-plugins-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.repo-plugin-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.42rem 0.6rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--glass-border);
+}
+
+.repo-plugin-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #1e293b;
+  flex-shrink: 0;
+}
+
+.repo-plugin-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.repo-plugin-meta strong {
+  display: block;
+  font-size: 0.78rem;
+}
+
+.repo-plugin-meta span {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Responsive Adjustments */
 @media (max-width: 768px) {
   .header-container {
